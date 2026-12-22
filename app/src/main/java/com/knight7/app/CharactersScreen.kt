@@ -1,5 +1,10 @@
 package com.knight7.app
 
+import com.knight7.core.Problem
+import com.knight7.core.K7Problem
+import com.knight7.core.K7Pending
+import androidx.compose.runtime.mutableIntStateOf
+import com.knight7.core.GridSkeleton
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,7 +31,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,7 +78,8 @@ private fun locked(c: Character, reached: Long, guard: Boolean): Boolean {
 @Composable
 fun CharactersTab(onOpen: (String) -> Unit) {
     val ctx = LocalContext.current
-    val st by remember { Repo.characters() }.collectAsState(ListState())
+    var retry by remember { mutableIntStateOf(0) }
+    val st by remember(retry) { Repo.characters() }.collectAsState(ListState())
     val chapters by remember { Repo.chapters() }.collectAsState(ListState())
     var role by rememberSaveable { mutableStateOf("all") }
     var query by rememberSaveable { mutableStateOf("") }
@@ -102,10 +107,8 @@ fun CharactersTab(onOpen: (String) -> Unit) {
             }
         }
         when {
-            !st.loaded -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-                CircularProgressIndicator()
-            }
-            st.error != null -> EmptyState(Icons.Default.CloudOff, st.error ?: "")
+            !st.loaded -> K7Pending({ retry++ }) { GridSkeleton() }
+            st.error != null -> K7Problem(st.problem ?: Problem.UNKNOWN, onRetry = { retry++ })
             list.isEmpty() -> EmptyState(Icons.Default.Groups, "لا توجد شخصيات هنا بعد")
             else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(150.dp),
