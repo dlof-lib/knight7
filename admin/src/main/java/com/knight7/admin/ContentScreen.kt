@@ -1,0 +1,162 @@
+package com.knight7.admin
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.knight7.core.Chapter
+import com.knight7.core.K7
+import com.knight7.core.ListState
+import com.knight7.core.Repo
+import com.knight7.core.Thumb
+import com.knight7.core.Work
+
+@Composable
+fun ContentTab() {
+    val chapters by remember { Repo.chapters() }.collectAsState(ListState())
+    val works by remember { Repo.works() }.collectAsState(ListState())
+    val job by AdminRepo.job.collectAsState()
+    var edit by remember { mutableStateOf<Chapter?>(null) }
+    var delChapter by remember { mutableStateOf<Chapter?>(null) }
+    var delWork by remember { mutableStateOf<Work?>(null) }
+
+    LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Stat("منشور", chapters.list.count { it.published }, Modifier.weight(1f))
+                Stat("مسودات", chapters.list.count { !it.published }, Modifier.weight(1f))
+                Stat("صفحات", chapters.list.sumOf { it.pageCount }, Modifier.weight(1f))
+                Stat("أعمال", works.list.size, Modifier.weight(1f))
+            }
+        }
+        (chapters.error ?: works.error)?.let {
+            item { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+        item { Text("الفصول", style = MaterialTheme.typography.titleMedium, color = K7.Crimson) }
+        items(chapters.list, key = { "c" + it.id }) { c ->
+            Card(colors = CardDefaults.cardColors(containerColor = K7.Panel)) {
+                Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Thumb("c_" + c.id, c.cover, Modifier.size(48.dp, 64.dp).clip(MaterialTheme.shapes.small))
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text("الفصل ${c.number}: ${c.title}", maxLines = 2)
+                        Text(
+                            "${c.pageCount} صفحة · " + if (c.published) "منشور" else "مسودة",
+                            style = MaterialTheme.typography.labelSmall, color = K7.Muted
+                        )
+                    }
+                    IconButton(enabled = !job.busy, onClick = { AdminRepo.setPublished(c, !c.published) }) {
+                        Icon(
+                            if (c.published) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                            if (c.published) "إخفاء" else "نشر"
+                        )
+                    }
+                    IconButton(enabled = !job.busy, onClick = { edit = c }) { Icon(Icons.Default.Edit, "تعديل") }
+                    IconButton(enabled = !job.busy, onClick = { delChapter = c }) { Icon(Icons.Default.Delete, "حذف") }
+                }
+            }
+        }
+        item { Text("الأعمال", style = MaterialTheme.typography.titleMedium, color = K7.Crimson) }
+        items(works.list, key = { "w" + it.id }) { w ->
+            Card(colors = CardDefaults.cardColors(containerColor = K7.Panel)) {
+                Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Thumb("w_" + w.id, w.thumb, Modifier.size(48.dp).clip(MaterialTheme.shapes.small))
+                    Text(w.title, Modifier.weight(1f).padding(horizontal = 10.dp))
+                    IconButton(enabled = !job.busy, onClick = { delWork = w }) { Icon(Icons.Default.Delete, "حذف") }
+                }
+            }
+        }
+    }
+
+    edit?.let { c ->
+        EditDialog(c, chapters.list, onClose = { edit = null })
+    }
+    delChapter?.let { c ->
+        Confirm("حذف الفصل ${c.number} وكل صفحاته نهائياً؟", { delChapter = null }) { AdminRepo.deleteChapter(c) }
+    }
+    delWork?.let { w ->
+        Confirm("حذف \"${w.title}\"؟", { delWork = null }) { AdminRepo.deleteWork(w) }
+    }
+}
+
+@Composable
+private fun Stat(label: String, value: Int, modifier: Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = K7.PanelHigh)) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("$value", style = MaterialTheme.typography.titleLarge, color = K7.Gold)
+            Text(label, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun EditDialog(c: Chapter, all: List<Chapter>, onClose: () -> Unit) {
+    var number by remember { mutableStateOf(c.number.toString()) }
+    var title by remember { mutableStateOf(c.title) }
+    var summary by remember { mutableStateOf(c.summary) }
+    val value = number.toLongOrNull()
+    val duplicate = all.any { it.id != c.id && it.number == value }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("تعديل الفصل") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    number, { number = it.filter { ch -> ch.isDigit() } }, label = { Text("الرقم") },
+                    isError = duplicate, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                OutlinedTextField(title, { title = it }, label = { Text("العنوان") }, singleLine = true)
+                OutlinedTextField(summary, { summary = it }, label = { Text("اللمحة") }, minLines = 2)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = value != null && !duplicate && title.isNotBlank(),
+                onClick = { AdminRepo.editChapter(c, value!!, title.trim(), summary.trim()); onClose() }
+            ) { Text("حفظ") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("إلغاء") } }
+    )
+}
+
+@Composable
+private fun Confirm(text: String, onClose: () -> Unit, onYes: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("تأكيد") },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = { onYes(); onClose() }) { Text("حذف") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("إلغاء") } }
+    )
+}
