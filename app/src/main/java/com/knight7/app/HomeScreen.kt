@@ -1,5 +1,12 @@
 package com.knight7.app
 
+import androidx.compose.ui.text.style.TextAlign
+import com.knight7.core.K7TopBar
+import com.knight7.core.K7SearchBar
+import com.knight7.core.K7TopAction
+import androidx.compose.foundation.layout.WindowInsets
+import com.knight7.core.K7Net
+import androidx.compose.material.icons.filled.Refresh
 import com.knight7.core.Problem
 import com.knight7.core.K7Problem
 import com.knight7.core.K7Pending
@@ -51,7 +58,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -92,6 +98,8 @@ fun HomeScreen(onOpen: (String, Int) -> Unit) {
         "الإعدادات" to Icons.Default.Settings,
     )
     Scaffold(
+        // كل تبويب يرسم شريطه العلوي ويتكفل بحاشية شريط النظام
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             NavigationBar {
@@ -106,7 +114,7 @@ fun HomeScreen(onOpen: (String, Int) -> Unit) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> ChaptersTab(open)
+                0 -> ChaptersTab(open, onLibrary = { tab = 3 })
                 1 -> CharactersTab(open)
                 2 -> WorksTab()
                 3 -> LibraryTab(onOpen)
@@ -116,28 +124,24 @@ fun HomeScreen(onOpen: (String, Int) -> Unit) {
     }
 }
 
-@Composable
-private fun ScreenTitle(title: String, subtitle: String? = null) {
-    Column(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineMedium)
-        if (subtitle != null) Text(subtitle, color = K7.Gold)
-    }
-}
-
 // ---------------------------------------------------------------- الفصول
 
 @Composable
-private fun ChaptersTab(onOpen: (String) -> Unit) {
+private fun ChaptersTab(onOpen: (String) -> Unit, onLibrary: () -> Unit) {
     val ctx = LocalContext.current
     var retry by remember { mutableIntStateOf(0) }
     val st by remember(retry) { Repo.chapters() }.collectAsState(ListState())
     val active by remember { Downloads.active(ctx) }.collectAsState(emptyMap())
+    val failed by remember { Downloads.failed(ctx) }.collectAsState(emptyMap())
     val version by Downloads.version.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     val next by remember { Repo.nextRelease() }.collectAsState(null)
     var popup by remember { mutableStateOf<Chapter?>(null) }
     var oldestFirst by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableIntStateOf(0) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var downloadAll by remember { mutableStateOf(false) }
+    Prefs.readVersion // التصفية وشارة «جديد» تتبع التعليم اليدوي
 
     val published = st.list.filter { it.published }
     val saved = remember(version) { Downloads.list(ctx).map { it.id }.toSet() }
@@ -173,33 +177,39 @@ private fun ChaptersTab(onOpen: (String) -> Unit) {
         if (m != null && m > Prefs.lastSeen(ctx)) Prefs.setLastSeen(ctx, m)
     }
 
+    if (downloadAll) {
+        DownloadAllDialog(published.filter { it.id !in saved && it.id !in active }) { downloadAll = false }
+    }
+    Column(Modifier.fillMaxSize()) {
+    if (searching) {
+        K7SearchBar(query, { query = it }, "رقم الفصل أو عنوانه", { searching = false; query = "" }, banner = true)
+    } else {
+        K7TopBar(
+            "الفارس 7", logo = true, banner = true,
+            subtitle = if (published.isEmpty()) "حرب الملوك" else "حرب الملوك · الفصول: ${published.size}",
+        ) {
+            K7TopAction(Icons.Default.Search, "بحث", { searching = true })
+            K7TopAction(Icons.Default.Download, "تنزيل كل الفصول", { downloadAll = true })
+            K7TopAction(Icons.Default.SwapVert, "الأقدم أولاً", { oldestFirst = !oldestFirst }, active = oldestFirst)
+        }
+    }
     when {
-        !st.loaded || (published.isEmpty() && st.fromCache) && st.error == null -> K7Pending({ retry++ }) { ChapterListSkeleton() }
-        st.error != null -> K7Problem(st.problem ?: Problem.UNKNOWN, onRetry = { retry++ })
+        !st.loaded || (published.isEmpty() && st.fromCache) && st.error == null -> K7Pending(
+            { retry++ }, retryKey = "chapters", secondaryLabel = "فتح مكتبتي", onSecondary = onLibrary,
+        ) { ChapterListSkeleton() }
+        st.error != null -> K7Problem(
+            st.problem ?: Problem.UNKNOWN, onRetry = { retry++ }, retryKey = "chapters",
+            secondaryLabel = "فتح مكتبتي", onSecondary = onLibrary,
+        )
         published.isEmpty() && next == null -> EmptyState(Icons.Default.MenuBook, "لا توجد فصول بعد")
         else -> LazyColumn(
             contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item { ScreenTitle("الفارس 7", "حرب الملوك") }
-            if (published.isNotEmpty()) item { Hero(published, onOpen) }
+            if (published.isNotEmpty() && query.isBlank()) item { Hero(published, onOpen) }
             next?.let { n ->
                 // يختفي العداد إن كان الفصل المعلن قد نُشر
-                if (published.none { it.number == n.number }) item { CountdownCard(n) }
-            }
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        query, { query = it },
-                        placeholder = { Text("ابحث برقم الفصل أو عنوانه") },
-                        leadingIcon = { Icon(Icons.Default.Search, null) },
-                        singleLine = true, modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                    IconButton(onClick = { oldestFirst = !oldestFirst }) {
-                        Icon(Icons.Default.SwapVert, "عكس الترتيب")
-                    }
-                }
+                if (query.isBlank() && published.none { it.number == n.number }) item { CountdownCard(n) }
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -209,9 +219,22 @@ private fun ChaptersTab(onOpen: (String) -> Unit) {
                 }
             }
             items(shown, key = { it.id }) { c ->
-                ChapterCard(c, onOpen, isNew = c.id == latest?.id && Prefs.furthest(ctx, c.id) < 0) {
+                val why = failed[c.id].takeIf { c.id !in saved && c.id !in active }
+                ChapterCard(
+                    c, onOpen, isNew = c.id == latest?.id && Prefs.furthest(ctx, c.id) < 0,
+                    warning = why?.let { "تعذر التنزيل: ${it.title} · اضغط للمحاولة" },
+                ) {
                     val p = active[c.id]
                     when {
+                        p != null && !K7Net.online -> IconButton(onClick = { Downloads.remove(ctx, c.id) }) {
+                            Icon(Icons.Default.CloudOff, "بانتظار الاتصال · اضغط للإلغاء", tint = K7.Muted)
+                        }
+                        why != null -> IconButton(onClick = { Downloads.start(ctx, c.id) }) {
+                            Icon(
+                                Icons.Default.Refresh, "إعادة محاولة التنزيل",
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
                         p != null -> IconButton(onClick = { Downloads.remove(ctx, c.id) }) {
                             K7ProgressRing(p)
                         }
@@ -226,6 +249,7 @@ private fun ChaptersTab(onOpen: (String) -> Unit) {
                 }
             }
         }
+    }
     }
 }
 
@@ -263,9 +287,11 @@ private fun Hero(chapters: List<Chapter>, onOpen: (String) -> Unit) {
 
 @Composable
 private fun ChapterCard(
-    c: Chapter, onOpen: (String) -> Unit, isNew: Boolean = false, trailing: @Composable () -> Unit,
+    c: Chapter, onOpen: (String) -> Unit, isNew: Boolean = false, warning: String? = null,
+    trailing: @Composable () -> Unit,
 ) {
     val ctx = LocalContext.current
+    Prefs.readVersion
     val read = Prefs.furthest(ctx, c.id) + 1
     val done = c.pageCount > 0 && read >= c.pageCount
     Card(
@@ -302,6 +328,9 @@ private fun ChapterCard(
                     )
                 }
                 Text("${c.pageCount} صفحة", style = MaterialTheme.typography.labelSmall, color = K7.Muted)
+                if (warning != null) {
+                    Text(warning, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
                 if (read > 0 && !done) {
                     LinearProgressIndicator(
                         progress = { read.toFloat() / c.pageCount.coerceAtLeast(1) },
@@ -309,7 +338,10 @@ private fun ChapterCard(
                     )
                 }
             }
-            trailing()
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                ChapterMenu(c, done)
+                trailing()
+            }
         }
     }
 }
@@ -323,13 +355,19 @@ private fun LibraryTab(onOpen: (String, Int) -> Unit) {
     val active by remember { Downloads.active(ctx) }.collectAsState(emptyMap())
     val list = remember(version) { Downloads.list(ctx) }
     var marks by remember { mutableStateOf(Prefs.bookmarks(ctx)) }
+    val all by remember { Repo.chapters() }.collectAsState(ListState())
+    val published = all.list.filter { it.published }
 
-    if (list.isEmpty() && active.isEmpty() && marks.isEmpty()) {
-        EmptyState(Icons.Default.Bookmark, "تظهر هنا الفصول المنزّلة والصفحات التي تحفظ لها علامة")
-        return
-    }
+    Column(Modifier.fillMaxSize()) {
+    K7TopBar("مكتبتي", logo = true, banner = true, subtitle = "التنزيلات: ${list.size} · العلامات: ${marks.size}")
     LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenTitle("مكتبتي") }
+        if (published.isNotEmpty()) item { ReadingStats(published) }
+        if (list.isEmpty() && active.isEmpty() && marks.isEmpty()) item {
+            Text(
+                "تظهر هنا الفصول المنزّلة والصفحات التي تحفظ لها علامة",
+                Modifier.fillMaxWidth().padding(32.dp), color = K7.Muted, textAlign = TextAlign.Center,
+            )
+        }
         if (marks.isNotEmpty()) item { Text("العلامات المرجعية", color = K7.Gold) }
         items(marks, key = { "m_${it.chapterId}_${it.page}" }) { m ->
             Card(
@@ -355,6 +393,7 @@ private fun LibraryTab(onOpen: (String, Int) -> Unit) {
             }
         }
     }
+    }
 }
 
 // ---------------------------------------------------------------- الإعدادات
@@ -370,11 +409,12 @@ private fun SettingsTab() {
     var refresh by remember { mutableIntStateOf(0) }
     val mb = remember(refresh) { Downloads.size() / (1024 * 1024) }
 
+    Column(Modifier.fillMaxSize()) {
+    K7TopBar("الإعدادات", logo = true, banner = true)
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        ScreenTitle("الإعدادات")
         SettingSwitch("قراءة عمودية (تمرير متصل)", vertical) { vertical = it; Prefs.setVertical(ctx, it) }
         SettingSwitch("اتجاه المانجا (يمين ← يسار)", rtl) { rtl = it; Prefs.setRtl(ctx, it) }
         SettingSwitch("إبقاء الشاشة مضاءة أثناء القراءة", keepOn) { keepOn = it; Prefs.setKeepOn(ctx, it) }
@@ -398,6 +438,7 @@ private fun SettingsTab() {
         OutlinedButton(onClick = { Downloads.clearCache(ctx); refresh++ }) {
             Text("مسح الذاكرة المؤقتة (تبقى التنزيلات)")
         }
+    }
     }
 }
 
