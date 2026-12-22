@@ -1,5 +1,6 @@
 package com.knight7.app
 
+import com.knight7.core.K7CrashGate
 import kotlinx.coroutines.flow.first
 import com.knight7.core.Repo
 import androidx.compose.animation.core.tween
@@ -47,7 +48,7 @@ class MainActivity : ComponentActivity() {
                         },
                         ) { splash = false }
                     } else {
-                        AppNav()
+                        K7CrashGate { AppNav() }
                     }
                 }
             }
