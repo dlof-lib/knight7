@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Knight7"
-include(":app")
+include(":core", ":app", ":admin")
