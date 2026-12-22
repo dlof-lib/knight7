@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Knight7" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/black</item>
+        <item name="android:statusBarColor">@color/black</item>
+        <item name="android:navigationBarColor">@color/black</item>
+        <!-- يمنع بعض الأجهزة من قلب/تغيير ألوان الصفحات في الوضع الداكن -->
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>
