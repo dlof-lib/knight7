@@ -1,0 +1,252 @@
+package com.knight7.app
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.knight7.core.CHARACTER_ROLES
+import com.knight7.core.Character
+import com.knight7.core.EmptyState
+import com.knight7.core.Images
+import com.knight7.core.K7
+import com.knight7.core.ListState
+import com.knight7.core.Repo
+import com.knight7.core.Thumb
+import com.knight7.core.characterPath
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** مقفلة = أول ظهور لها بعد ما وصل إليه القارئ. */
+private fun locked(c: Character, reached: Long, guard: Boolean): Boolean {
+    val first = c.firstChapter ?: return false
+    return guard && first > reached
+}
+
+@Composable
+fun CharactersTab(onOpen: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val st by remember { Repo.characters() }.collectAsState(ListState())
+    val chapters by remember { Repo.chapters() }.collectAsState(ListState())
+    var role by rememberSaveable { mutableStateOf("all") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var selected by remember { mutableStateOf<Character?>(null) }
+    val reached = Prefs.reached(ctx)
+    val guard = Prefs.spoilerGuard(ctx)
+    val list = st.list.filter {
+        (role == "all" || it.role == role) &&
+            (query.isBlank() || (!locked(it, reached, guard) &&
+                (it.name.contains(query.trim(), true) || it.nickname.contains(query.trim(), true))))
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Text("الشخصيات", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(18.dp))
+        OutlinedTextField(
+            query, { query = it }, placeholder = { Text("ابحث بالاسم أو اللقب") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(listOf("all" to "الكل") + CHARACTER_ROLES) { (k, l) ->
+                FilterChip(selected = role == k, onClick = { role = k }, label = { Text(l) })
+            }
+        }
+        when {
+            !st.loaded -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+                CircularProgressIndicator()
+            }
+            st.error != null -> EmptyState(Icons.Default.CloudOff, st.error ?: "")
+            list.isEmpty() -> EmptyState(Icons.Default.Groups, "لا توجد شخصيات هنا بعد")
+            else -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(150.dp),
+                contentPadding = PaddingValues(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(list, key = { it.id }) { c ->
+                    val hidden = locked(c, reached, guard)
+                    CharacterCard(c, hidden) { if (!hidden) selected = c }
+                }
+            }
+        }
+    }
+
+    selected?.let { c ->
+        val published = chapters.list.filter { it.published }
+        CharacterDialog(
+            c,
+            chapterNumbers = c.chapters.filter { n -> !guard || n <= reached },
+            onChapter = { n ->
+                published.firstOrNull { it.number == n }?.let { selected = null; onOpen(it.id) }
+            },
+            onClose = { selected = null },
+        )
+    }
+}
+
+@Composable
+private fun CharacterCard(c: Character, hidden: Boolean, onClick: () -> Unit) {
+    Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = K7.Panel)) {
+        if (hidden) {
+            Column(
+                Modifier.fillMaxWidth().aspectRatio(0.75f),
+                Arrangement.Center, Alignment.CenterHorizontally
+            ) { Icon(Icons.Default.Lock, null, tint = K7.Muted) }
+        } else {
+            Thumb("p_" + c.id + "_" + (c.thumb?.size ?: 0), c.thumb, Modifier.fillMaxWidth().aspectRatio(0.75f))
+        }
+        Column(Modifier.padding(10.dp)) {
+            Text(
+                if (hidden) "؟؟؟" else c.name, style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                if (hidden) "تظهر في الفصل ${c.firstChapter}" else c.nickname,
+                style = MaterialTheme.typography.labelSmall, color = K7.Gold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** شخصيات فصل معيّن (تُفتح من القارئ). */
+@Composable
+fun ChapterCast(number: Long, onClose: () -> Unit) {
+    val st by remember { Repo.characters() }.collectAsState(ListState())
+    var selected by remember { mutableStateOf<Character?>(null) }
+    val cast = st.list.filter { number in it.chapters }
+
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = K7.Ink) {
+            Column(Modifier.statusBarsPadding()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onClose) { Icon(Icons.Default.Close, "إغلاق") }
+                    Text("شخصيات الفصل $number", style = MaterialTheme.typography.titleLarge)
+                }
+                if (cast.isEmpty()) {
+                    EmptyState(Icons.Default.Groups, "لم تُضَف شخصيات لهذا الفصل بعد")
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(150.dp),
+                        contentPadding = PaddingValues(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(cast, key = { it.id }) { c -> CharacterCard(c, false) { selected = c } }
+                    }
+                }
+            }
+        }
+    }
+    selected?.let { c ->
+        CharacterDialog(c, chapterNumbers = emptyList(), onChapter = {}, onClose = { selected = null })
+    }
+}
+
+@Composable
+private fun CharacterDialog(
+    c: Character, chapterNumbers: List<Long>, onChapter: (Long) -> Unit, onClose: () -> Unit,
+) {
+    val img by produceState<ImageBitmap?>(null, c.id) {
+        value = try {
+            Repo.fresh(characterPath(c.id))?.let {
+                withContext(Dispatchers.Default) { Images.decode(it)?.asImageBitmap() }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = K7.Ink) {
+            Column(
+                Modifier.statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                IconButton(onClick = onClose) { Icon(Icons.Default.Close, "إغلاق") }
+                val i = img
+                if (i != null) {
+                    Image(i, null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+                } else {
+                    Thumb("p_" + c.id + "_" + (c.thumb?.size ?: 0), c.thumb, Modifier.fillMaxWidth().height(300.dp))
+                }
+                Text(c.name, style = MaterialTheme.typography.headlineLarge, color = K7.Crimson)
+                if (c.nickname.isNotBlank()) Text(c.nickname, color = K7.Gold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CHARACTER_ROLES.firstOrNull { it.first == c.role }?.let { r ->
+                        AssistChip(onClick = {}, label = { Text(r.second) })
+                    }
+                    if (c.faction.isNotBlank()) AssistChip(onClick = {}, label = { Text(c.faction) })
+                }
+                Section("نبذة", c.bio)
+                Section("القدرات", c.abilities)
+                if (chapterNumbers.isNotEmpty()) {
+                    Text("ظهرت في", style = MaterialTheme.typography.titleMedium)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(chapterNumbers) { n ->
+                            AssistChip(onClick = { onChapter(n) }, label = { Text("الفصل $n") })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, body: String) {
+    if (body.isBlank()) return
+    Text(title, style = MaterialTheme.typography.titleMedium)
+    Text(body)
+}
