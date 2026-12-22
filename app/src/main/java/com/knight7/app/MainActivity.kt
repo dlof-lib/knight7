@@ -9,39 +9,22 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.painterResource
+import com.knight7.core.K7Splash
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-
-private val scheme = darkColorScheme(
-    primary = Color(0xFFE53935),
-    onPrimary = Color.White,
-    secondary = Color(0xFFFFD600),
-    background = Color.Black,
-    onBackground = Color.White,
-    surface = Color(0xFF121212),
-    onSurface = Color.White,
-    surfaceVariant = Color(0xFF1E1E1E),
-    onSurfaceVariant = Color(0xFFCCCCCC),
-    error = Color(0xFFFF5252),
-)
-
-@Composable
-fun Knight7Theme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = scheme, content = content)
-}
+import com.knight7.core.Knight7Theme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,8 +32,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             Knight7Theme {
-                // واجهة عربية من اليمين لليسار؛ في هذا الوضع يقرأ الـ Pager الصفحات بأسلوب المانجا تلقائياً
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                var splash by rememberSaveable { mutableStateOf(true) }
+                if (splash) {
+                    K7Splash(painterResource(R.drawable.logo_full), "") { splash = false }
+                } else {
                     AppNav()
                 }
             }
@@ -73,15 +58,17 @@ private fun AppNav() {
 
     NavHost(navController = nav, startDestination = "home") {
         composable("home") {
-            HomeScreen(onOpen = { id -> nav.navigate("read/$id") })
+            HomeScreen(onOpen = { id, page -> nav.navigate("read/$id?page=$page") })
         }
         composable(
-            "read/{id}",
-            arguments = listOf(navArgument("id") { type = NavType.StringType })
+            "read/{id}?page={page}",
+            arguments = listOf(navArgument("page") { type = NavType.IntType; defaultValue = -1 })
         ) { entry ->
             ReaderScreen(
                 chapterId = entry.arguments?.getString("id") ?: "",
-                onBack = { nav.popBackStack() }
+                startPage = entry.arguments?.getInt("page") ?: -1,
+                onBack = { nav.popBackStack() },
+                onOpen = { id -> nav.navigate("read/$id") { popUpTo("home") } },
             )
         }
     }
