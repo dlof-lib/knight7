@@ -1,5 +1,7 @@
 package com.knight7.admin
 
+import com.knight7.core.K7Notice
+import androidx.compose.runtime.mutableIntStateOf
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,7 +57,8 @@ import com.knight7.core.parseChapterList
 
 @Composable
 fun CharactersAdmin() {
-    val st by remember { Repo.characters() }.collectAsState(ListState())
+    var retry by remember { mutableIntStateOf(0) }
+    val st by remember(retry) { Repo.characters() }.collectAsState(ListState())
     val job by AdminRepo.job.collectAsState()
     var editing by remember { mutableStateOf<Character?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -74,7 +77,14 @@ fun CharactersAdmin() {
                 Text("إضافة شخصية")
             }
         }
-        st.error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+        st.problem?.let { p ->
+            item {
+                K7Notice(
+                    p.icon, p.title, p.body, accent = MaterialTheme.colorScheme.error,
+                    action = "إعادة المحاولة", onAction = { retry++ },
+                )
+            }
+        }
         items(st.list, key = { it.id }) { c ->
             Card(
                 onClick = { editing = c }, enabled = !job.busy,
