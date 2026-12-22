@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,7 +49,9 @@ fun K7Loader(modifier: Modifier = Modifier, size: Dp = 96.dp) = K7LogoLoader(siz
 @Composable
 fun K7Loading(
     modifier: Modifier = Modifier,
-    slowText: String = "الاتصال أبطأ من المعتاد. تحقق من الإنترنت.",
+    slowText: String = "الاتصال أبطأ من المعتاد. نعتذر عن الانتظار.",
+    onRetry: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
 ) {
     var slow by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(5000); slow = true }
@@ -59,6 +63,8 @@ fun K7Loading(
         K7LogoLoader(220.dp, style = LoadingChoice.style)
         LinearProgressIndicator(Modifier.width(160.dp), color = K7.Gold, trackColor = K7.PanelHigh)
         Text(if (slow) slowText else "جاري التحميل", color = K7.Muted, textAlign = TextAlign.Center)
+        if (slow && onRetry != null) OutlinedButton(onClick = onRetry) { Text("إعادة المحاولة") }
+        if (slow && onBack != null) TextButton(onClick = onBack) { Text("رجوع") }
     }
 }
 
@@ -82,11 +88,9 @@ private fun shimmer(): Modifier {
 /** هيكل قائمة الفصول: بطاقة كبيرة ثم بطاقات. */
 @Composable
 fun ChapterListSkeleton(modifier: Modifier = Modifier) {
-    var slow by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(4000); slow = true }
+    // تنبيه البطء يأتي من K7Pending
     val glow = shimmer()
     Column(modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (slow) Text("التحميل يتأخر. إن لم يكن لديك إنترنت، افتح «مكتبتي».", color = K7.Gold)
         Box(Modifier.fillMaxWidth().height(230.dp).then(glow))
         repeat(3) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
