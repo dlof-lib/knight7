@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ما يظهر قبل أن يرسم Compose (أندرويد 8 إلى 11): نفس موضع وحجم الشعار في السبلاش -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/k7_splash" />
+    <item
+        android:width="288dp"
+        android:height="288dp"
+        android:drawable="@drawable/splash_emblem"
+        android:gravity="center" />
+</layer-list>
