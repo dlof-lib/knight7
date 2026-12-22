@@ -1,5 +1,13 @@
 package com.knight7.app
 
+import com.knight7.core.Problem
+import com.knight7.core.K7Problem
+import com.knight7.core.K7Pending
+import com.knight7.core.LoadingChoice
+import com.knight7.core.LoadStyle
+import com.knight7.core.K7LogoLoader
+import com.knight7.core.K7ProgressRing
+import com.knight7.core.ChapterListSkeleton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +44,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -122,7 +129,8 @@ private fun ScreenTitle(title: String, subtitle: String? = null) {
 @Composable
 private fun ChaptersTab(onOpen: (String) -> Unit) {
     val ctx = LocalContext.current
-    val st by remember { Repo.chapters() }.collectAsState(ListState())
+    var retry by remember { mutableIntStateOf(0) }
+    val st by remember(retry) { Repo.chapters() }.collectAsState(ListState())
     val active by remember { Downloads.active(ctx) }.collectAsState(emptyMap())
     val version by Downloads.version.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
@@ -166,15 +174,8 @@ private fun ChaptersTab(onOpen: (String) -> Unit) {
     }
 
     when {
-        !st.loaded || (published.isEmpty() && st.fromCache) -> Column(
-            Modifier.fillMaxSize(),
-            Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-            Alignment.CenterHorizontally,
-        ) {
-            CircularProgressIndicator()
-            Text("إن لم يكن لديك إنترنت، افتح «تنزيلاتي»", color = K7.Muted)
-        }
-        st.error != null -> EmptyState(Icons.Default.CloudOff, st.error ?: "")
+        !st.loaded || (published.isEmpty() && st.fromCache) && st.error == null -> K7Pending({ retry++ }) { ChapterListSkeleton() }
+        st.error != null -> K7Problem(st.problem ?: Problem.UNKNOWN, onRetry = { retry++ })
         published.isEmpty() && next == null -> EmptyState(Icons.Default.MenuBook, "لا توجد فصول بعد")
         else -> LazyColumn(
             contentPadding = PaddingValues(14.dp),
@@ -212,7 +213,7 @@ private fun ChaptersTab(onOpen: (String) -> Unit) {
                     val p = active[c.id]
                     when {
                         p != null -> IconButton(onClick = { Downloads.remove(ctx, c.id) }) {
-                            CircularProgressIndicator(progress = { p }, modifier = Modifier.size(24.dp))
+                            K7ProgressRing(p)
                         }
                         c.id in saved -> Icon(
                             Icons.Default.DownloadDone, "منزّل",
@@ -381,6 +382,17 @@ private fun SettingsTab() {
         SettingSwitch("إخفاء الشخصيات التي لم تصل إليها (منع الحرق)", spoiler) {
             spoiler = it; Prefs.setSpoilerGuard(ctx, it)
         }
+        Text("شكل التحميل")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LoadStyle.entries.forEach { s ->
+                FilterChip(
+                    selected = LoadingChoice.style == s,
+                    onClick = { LoadingChoice.set(ctx, s) },
+                    label = { Text(s.label) }
+                )
+            }
+        }
+        K7LogoLoader(96.dp, Modifier.align(Alignment.CenterHorizontally), LoadingChoice.style)
         Spacer(Modifier.height(8.dp))
         Text("مساحة الصفحات المحفوظة: $mb م.ب", color = K7.Muted)
         OutlinedButton(onClick = { Downloads.clearCache(ctx); refresh++ }) {
