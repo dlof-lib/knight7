@@ -1,5 +1,12 @@
 package com.knight7.app
 
+import com.knight7.core.K7TopBar
+import com.knight7.core.K7SearchBar
+import com.knight7.core.K7TopAction
+import androidx.compose.material.icons.filled.Search
+import com.knight7.core.K7Notice
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import com.knight7.core.Problem
 import com.knight7.core.K7Problem
 import com.knight7.core.K7Pending
@@ -15,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -25,7 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AssistChip
@@ -33,9 +38,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,12 +95,19 @@ fun CharactersTab(onOpen: (String) -> Unit) {
                 (it.name.contains(query.trim(), true) || it.nickname.contains(query.trim(), true))))
     }
 
+    var searching by rememberSaveable { mutableStateOf(false) }
+
     Column(Modifier.fillMaxSize()) {
-        Text("الشخصيات", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(18.dp))
-        OutlinedTextField(
-            query, { query = it }, placeholder = { Text("ابحث بالاسم أو اللقب") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
-        )
+        if (searching) {
+            K7SearchBar(query, { query = it }, "الاسم أو اللقب", { searching = false; query = "" }, banner = true)
+        } else {
+            K7TopBar(
+                "الشخصيات", logo = true, banner = true,
+                subtitle = if (st.list.isEmpty()) null else "العدد: ${st.list.size}",
+            ) {
+                K7TopAction(Icons.Default.Search, "بحث", { searching = true })
+            }
+        }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -107,8 +117,10 @@ fun CharactersTab(onOpen: (String) -> Unit) {
             }
         }
         when {
-            !st.loaded -> K7Pending({ retry++ }) { GridSkeleton() }
-            st.error != null -> K7Problem(st.problem ?: Problem.UNKNOWN, onRetry = { retry++ })
+            !st.loaded || (st.list.isEmpty() && st.fromCache && st.error == null) ->
+                K7Pending({ retry++ }, retryKey = "characters") { GridSkeleton() }
+            st.error != null ->
+                K7Problem(st.problem ?: Problem.UNKNOWN, onRetry = { retry++ }, retryKey = "characters")
             list.isEmpty() -> EmptyState(Icons.Default.Groups, "لا توجد شخصيات هنا بعد")
             else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(150.dp),
@@ -165,18 +177,23 @@ private fun CharacterCard(c: Character, hidden: Boolean, onClick: () -> Unit) {
 /** شخصيات فصل معيّن (تُفتح من القارئ). */
 @Composable
 fun ChapterCast(number: Long, onClose: () -> Unit) {
-    val st by remember { Repo.characters() }.collectAsState(ListState())
+    var retry by remember { mutableIntStateOf(0) }
+    val st by remember(retry) { Repo.characters() }.collectAsState(ListState())
     var selected by remember { mutableStateOf<Character?>(null) }
     val cast = st.list.filter { number in it.chapters }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = K7.Ink) {
-            Column(Modifier.statusBarsPadding()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onClose) { Icon(Icons.Default.Close, "إغلاق") }
-                    Text("شخصيات الفصل $number", style = MaterialTheme.typography.titleLarge)
-                }
-                if (cast.isEmpty()) {
+            Column {
+                K7TopBar(
+                    "شخصيات الفصل $number", onBack = onClose,
+                    backIcon = Icons.Default.Close, backLabel = "إغلاق",
+                )
+                if (!st.loaded || (st.list.isEmpty() && st.fromCache && st.error == null)) {
+                    K7Pending({ retry++ }, retryKey = "cast") { GridSkeleton() }
+                } else if (st.error != null) {
+                    K7Problem(st.problem ?: Problem.UNKNOWN, onRetry = { retry++ }, retryKey = "cast")
+                } else if (cast.isEmpty()) {
                     EmptyState(Icons.Default.Groups, "لم تُضَف شخصيات لهذا الفصل بعد")
                 } else {
                     LazyVerticalGrid(
@@ -200,29 +217,43 @@ fun ChapterCast(number: Long, onClose: () -> Unit) {
 private fun CharacterDialog(
     c: Character, chapterNumbers: List<Long>, onChapter: (Long) -> Unit, onClose: () -> Unit,
 ) {
-    val img by produceState<ImageBitmap?>(null, c.id) {
+    var retry by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf<Problem?>(null) }
+    val img by produceState<ImageBitmap?>(null, c.id, retry) {
+        failed = null
         value = try {
-            Repo.fresh(characterPath(c.id))?.let {
+            withTimeout(30_000) { Repo.fresh(characterPath(c.id)) }?.let {
                 withContext(Dispatchers.Default) { Images.decode(it)?.asImageBitmap() }
             }
+        } catch (e: TimeoutCancellationException) {
+            failed = Repo.problem(e)
+            null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            failed = Repo.problem(e)
             null
         }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = K7.Ink) {
+            Column {
+            K7TopBar(c.name, onBack = onClose, backIcon = Icons.Default.Close, backLabel = "إغلاق")
             Column(
-                Modifier.statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+                Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                IconButton(onClick = onClose) { Icon(Icons.Default.Close, "إغلاق") }
                 val i = img
                 if (i != null) {
                     Image(i, null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
                 } else {
                     Thumb("p_" + c.id + "_" + (c.thumb?.size ?: 0), c.thumb, Modifier.fillMaxWidth().height(300.dp))
+                }
+                failed?.let {
+                    K7Notice(
+                        it.icon, it.title, "تعرض نسخة مصغرة مؤقتاً.",
+                        action = "إعادة المحاولة", onAction = { retry++ },
+                    )
                 }
                 Text(c.name, style = MaterialTheme.typography.headlineLarge, color = K7.Crimson)
                 if (c.nickname.isNotBlank()) Text(c.nickname, color = K7.Gold)
@@ -242,6 +273,7 @@ private fun CharacterDialog(
                         }
                     }
                 }
+            }
             }
         }
     }
