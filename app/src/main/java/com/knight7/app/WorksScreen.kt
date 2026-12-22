@@ -1,5 +1,9 @@
 package com.knight7.app
 
+import com.knight7.core.K7TopBar
+import com.knight7.core.K7Notice
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import com.knight7.core.Problem
 import com.knight7.core.K7Problem
 import com.knight7.core.K7Pending
@@ -75,10 +79,7 @@ fun WorksTab() {
     val list = st.list.filter { filter == "all" || it.type == filter }
 
     Column(Modifier.fillMaxSize()) {
-        Text(
-            "الأعمال المرتبطة", style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(18.dp)
-        )
+        K7TopBar("الأعمال المرتبطة", logo = true, banner = true)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -88,8 +89,9 @@ fun WorksTab() {
             }
         }
         when {
-            !st.loaded -> K7Pending({ retry++ }) { GridSkeleton() }
-            st.error != null -> K7Problem(st.problem ?: Problem.UNKNOWN, onRetry = { retry++ })
+            !st.loaded || (st.list.isEmpty() && st.fromCache && st.error == null) ->
+                K7Pending({ retry++ }, retryKey = "works") { GridSkeleton() }
+            st.error != null -> K7Problem(st.problem ?: Problem.UNKNOWN, onRetry = { retry++ }, retryKey = "works")
             list.isEmpty() -> EmptyState(Icons.Default.Collections, "لا توجد أعمال هنا بعد")
             else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(160.dp),
@@ -112,37 +114,59 @@ fun WorksTab() {
 @Composable
 private fun WorkDialog(w: Work, onClose: () -> Unit) {
     val uri = LocalUriHandler.current
-    val img by produceState<ImageBitmap?>(null, w.id) {
+    var retry by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf<Problem?>(null) }
+    var linkFailed by remember { mutableStateOf(false) }
+    val img by produceState<ImageBitmap?>(null, w.id, retry) {
+        failed = null
         value = try {
-            Repo.blob(workPath(w.id))?.let {
+            withTimeout(30_000) { Repo.blob(workPath(w.id)) }?.let {
                 withContext(Dispatchers.Default) { Images.decode(it)?.asImageBitmap() }
+                    ?: run { Repo.dropLocal(workPath(w.id)); failed = Problem.IMAGE; null }
             }
+        } catch (e: TimeoutCancellationException) {
+            failed = Repo.problem(e)
+            null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            failed = Repo.problem(e)
             null
         }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = K7.Ink) {
+            Column {
+            K7TopBar(
+                w.title, onBack = onClose, backIcon = Icons.Default.Close, backLabel = "إغلاق",
+                subtitle = WORK_TYPES.firstOrNull { it.first == w.type }?.second,
+            )
             Column(
-                Modifier.statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+                Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onClose) { Icon(Icons.Default.Close, "إغلاق") }
-                    Text(w.title, style = MaterialTheme.typography.titleLarge)
-                }
                 val i = img
                 if (i != null) {
                     Image(i, null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
                 } else {
                     Thumb("w_" + w.id, w.thumb, Modifier.fillMaxWidth().height(260.dp))
                 }
+                failed?.let {
+                    K7Notice(
+                        it.icon, it.title, "تعرض نسخة مصغرة مؤقتاً.",
+                        action = "إعادة المحاولة", onAction = { retry++ },
+                    )
+                }
                 if (w.description.isNotBlank()) Text(w.description)
                 if (w.link.isNotBlank()) {
-                    Button(onClick = { runCatching { uri.openUri(w.link) } }) { Text("فتح الرابط") }
+                    Button(onClick = { linkFailed = runCatching { uri.openUri(w.link) }.isFailure }) {
+                        Text("فتح الرابط")
+                    }
+                    if (linkFailed) {
+                        Text("نعتذر، تعذر فتح الرابط على هذا الجهاز.", color = MaterialTheme.colorScheme.error)
+                    }
                 }
+            }
             }
         }
     }
