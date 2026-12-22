@@ -1,7 +1,7 @@
 <resources>
     <style name="Theme.Knight7" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/black</item>
-        <item name="android:statusBarColor">@color/black</item>
-        <item name="android:navigationBarColor">@color/black</item>
+        <item name="android:windowBackground">@drawable/splash_window</item>
+        <item name="android:statusBarColor">@color/k7_splash</item>
+        <item name="android:navigationBarColor">@color/k7_splash</item>
     </style>
 </resources>
