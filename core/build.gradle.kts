@@ -26,6 +26,7 @@ dependencies {
     api("androidx.activity:activity-compose:1.9.3")
 
     api(platform("com.google.firebase:firebase-bom:33.5.1"))
+    api("com.google.firebase:firebase-auth")
     api("com.google.firebase:firebase-firestore")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
