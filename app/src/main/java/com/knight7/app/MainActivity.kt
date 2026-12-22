@@ -1,5 +1,10 @@
 package com.knight7.app
 
+import kotlinx.coroutines.flow.first
+import com.knight7.core.Repo
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.Crossfade
+import androidx.activity.SystemBarStyle
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -17,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.painterResource
 import com.knight7.core.K7Splash
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -29,14 +33,22 @@ import com.knight7.core.Knight7Theme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // التطبيق داكن دائماً، فتبقى أيقونات أشرطة النظام فاتحة
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
         setContent {
             Knight7Theme {
                 var splash by rememberSaveable { mutableStateOf(true) }
-                if (splash) {
-                    K7Splash(painterResource(R.drawable.logo_full), "") { splash = false }
-                } else {
-                    AppNav()
+                Crossfade(splash, animationSpec = tween(300), label = "splash") { showSplash ->
+                    if (showSplash) {
+                        K7Splash("", preload = {
+                            // يجهّز قائمة الفصول أثناء ظهور الشعار
+                            Repo.chapters().first { it.loaded && !(it.fromCache && it.list.isEmpty()) }
+                        },
+                        ) { splash = false }
+                    } else {
+                        AppNav()
+                    }
                 }
             }
         }
