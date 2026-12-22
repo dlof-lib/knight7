@@ -1,5 +1,7 @@
 package com.knight7.app
 
+import com.knight7.core.Problem
+import com.knight7.core.problemOf
 import android.content.Context
 import android.util.Base64
 import androidx.work.Constraints
@@ -93,6 +95,16 @@ object Downloads {
             }.toMap()
         }
 
+    /** التنزيلات التي فشلت: معرّف الفصل ← السبب. */
+    fun failed(c: Context): Flow<Map<String, Problem>> =
+        WorkManager.getInstance(c).getWorkInfosByTagFlow(TAG).map { infos ->
+            infos.filter { it.state == WorkInfo.State.FAILED }.mapNotNull { info: WorkInfo ->
+                val id = info.tags.firstOrNull { it.startsWith(ID_TAG) }?.removePrefix(ID_TAG)
+                val why = info.outputData.getString("why")
+                if (id == null) null else id to (Problem.entries.firstOrNull { it.name == why } ?: Problem.UNKNOWN)
+            }.toMap()
+        }
+
     /** يحذف كل ما ليس ضمن فصل منزّل. */
     fun clearCache(c: Context) {
         Repo.cacheDir().deleteRecursively()
@@ -120,7 +132,14 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (runAttemptCount < 3) Result.retry() else Result.failure()
+            val why = when (e) {
+                is IllegalStateException -> Problem.NOT_FOUND
+                else -> problemOf(applicationContext, e)
+            }
+            // هذه لا تُحل بإعادة المحاولة
+            val hopeless = why == Problem.STORAGE || why == Problem.NOT_FOUND || why == Problem.DENIED
+            if (!hopeless && runAttemptCount < 3) Result.retry()
+            else Result.failure(Data.Builder().putString("why", why.name).build())
         }
     }
 }
