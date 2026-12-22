@@ -57,7 +57,7 @@ object Repo {
     private fun <T> listen(query: Query, map: (QuerySnapshot) -> List<T>): Flow<ListState<T>> = callbackFlow {
         val reg = query.addSnapshotListener(MetadataChanges.INCLUDE) { snap, err ->
             if (err != null) {
-                trySend(ListState<T>(loaded = true, error = err.localizedMessage ?: "خطأ في الاتصال"))
+                trySend(ListState<T>(loaded = true, error = err.localizedMessage ?: "خطأ في الاتصال", problem = problemOf(app, err)))
             } else if (snap != null) {
                 trySend(ListState(map(snap), loaded = true, fromCache = snap.metadata.isFromCache))
             }
