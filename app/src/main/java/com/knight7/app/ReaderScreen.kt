@@ -1,5 +1,13 @@
 package com.knight7.app
 
+import com.knight7.core.problemOf
+import com.knight7.core.isOnline
+import com.knight7.core.Problem
+import com.knight7.core.K7Problem
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
+import com.knight7.core.K7Loader
+import com.knight7.core.K7Loading
 import android.app.Activity
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.scrollBy
@@ -55,7 +63,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -113,17 +120,23 @@ import kotlin.math.roundToInt
 fun ReaderScreen(chapterId: String, startPage: Int, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val ctx = LocalContext.current
     var chapter by remember { mutableStateOf<Chapter?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<Problem?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
     var next by remember { mutableStateOf<Chapter?>(null) }
     var previous by remember { mutableStateOf<Chapter?>(null) }
 
-    LaunchedEffect(chapterId) {
+    LaunchedEffect(chapterId, retry) {
+        problem = null
         try {
-            chapter = Downloads.get(ctx, chapterId) ?: Repo.chapter(chapterId)
+            chapter = Downloads.get(ctx, chapterId) ?: withTimeout(20_000) { Repo.chapter(chapterId) }
+        } catch (e: TimeoutCancellationException) {
+            problem = if (isOnline(ctx)) Problem.SLOW else Problem.OFFLINE
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IllegalStateException) {
+            problem = Problem.NOT_FOUND
         } catch (e: Exception) {
-            error = e.localizedMessage ?: "تعذر تحميل الفصل"
+            problem = problemOf(ctx, e)
         }
     }
     LaunchedEffect(chapter?.number) {
@@ -139,14 +152,11 @@ fun ReaderScreen(chapterId: String, startPage: Int, onBack: () -> Unit, onOpen: 
         val c = chapter
         when {
             c != null -> ReaderContent(c, startPage, previous, next, onBack, onOpen)
-            error != null -> Column(
-                Modifier.align(Alignment.Center).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(error ?: "", color = Color.White)
-                Button(onClick = onBack) { Text("رجوع") }
-            }
-            else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+            problem != null -> K7Problem(
+                problem ?: Problem.UNKNOWN, Modifier.align(Alignment.Center),
+                onRetry = { retry++ }, onBack = onBack,
+            )
+            else -> K7Loading()
         }
     }
 }
@@ -469,7 +479,7 @@ private fun PageGrid(chapterId: String, count: Int, current: Int, onPick: (Int) 
     }
 }
 
-private class PageResult(val image: ImageBitmap?, val error: String?)
+private class PageResult(val image: ImageBitmap?, val problem: Problem?)
 
 @Composable
 private fun PageImage(
@@ -477,32 +487,33 @@ private fun PageImage(
     onTap: (Float) -> Unit, onZoom: (Boolean) -> Unit,
 ) {
     var retry by remember { mutableIntStateOf(0) }
+    val ctx = LocalContext.current
     val result by produceState<PageResult?>(null, chapterId, index, retry) {
+        value = null // يظهر المؤشر أثناء إعادة المحاولة
         value = try {
-            val b = Repo.blob(pagePath(chapterId, index))
+            val b = withTimeout(30_000) { Repo.blob(pagePath(chapterId, index)) }
             if (b == null) {
-                PageResult(null, "الصفحة غير موجودة")
+                PageResult(null, Problem.NOT_FOUND)
             } else {
                 val bmp = withContext(Dispatchers.Default) { Images.decode(b) }
-                if (bmp == null) PageResult(null, "تعذر فك الصورة") else PageResult(bmp.asImageBitmap(), null)
+                if (bmp == null) PageResult(null, Problem.UNKNOWN) else PageResult(bmp.asImageBitmap(), null)
             }
+        } catch (e: TimeoutCancellationException) {
+            PageResult(null, if (isOnline(ctx)) Problem.SLOW else Problem.OFFLINE)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            PageResult(null, e.localizedMessage ?: "خطأ في التحميل")
+            PageResult(null, problemOf(ctx, e))
         }
     }
     val boxMod = if (zoom) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(420.dp)
     val r = result
     val image = r?.image
     when {
-        r == null -> Box(boxMod, Alignment.Center) { CircularProgressIndicator() }
-        image == null -> Box(boxMod, Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(r.error ?: "", color = Color.White)
-                Button(onClick = { retry++ }) { Text("إعادة المحاولة") }
-            }
-        }
+        r == null -> Box(boxMod, Alignment.Center) { K7Loader() }
+        image == null -> Box(
+            if (zoom) boxMod else Modifier.fillMaxWidth().height(480.dp), Alignment.Center
+        ) { K7Problem(r.problem ?: Problem.UNKNOWN, onRetry = { retry++ }) }
         zoom -> ZoomImage(image, isCurrent, onTap, onZoom)
         else -> Image(
             image, null,
