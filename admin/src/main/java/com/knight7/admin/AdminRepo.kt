@@ -1,5 +1,9 @@
 package com.knight7.admin
 
+import android.os.SystemClock
+import com.knight7.core.K7Net
+import com.knight7.core.Problem
+import kotlinx.coroutines.delay
 import android.content.Context
 import android.net.Uri
 import com.google.firebase.Timestamp
@@ -43,7 +47,12 @@ data class Job(
     val failed: Boolean = false,
     val progress: Float? = null,
     val successSeq: Int = 0,
+    val problem: Problem? = null,
+    val stalled: Boolean = false,
 )
+
+/** دون أي تقدم لهذه المدة نعتبر الاتصال بطيئاً. */
+private const val STALL_MS = 25_000L
 
 object AdminRepo {
     private val auth get() = FirebaseAuth.getInstance()
@@ -69,22 +78,79 @@ object AdminRepo {
     fun signOut() = auth.signOut()
 
     // ---------------- العمليات ----------------
+    private var again: (() -> Unit)? = null
+    private var running: kotlinx.coroutines.Job? = null
+    private var lastBeat = 0L
+
     private fun run(start: String, done: String, block: suspend () -> Unit) {
         if (job.value.busy) return
         val seq = job.value.successSeq
+        again = { run(start, done, block) }
+        // الكتابة دون شبكة تنتظر بلا نهاية، فنتوقف من البداية
+        if (!K7Net.online) {
+            job.value = Job(
+                message = "لم تبدأ العملية. اتصل بالإنترنت ثم أعد المحاولة.",
+                failed = true, problem = Problem.OFFLINE, successSeq = seq,
+            )
+            return
+        }
         job.value = Job(busy = true, message = start, successSeq = seq)
-        scope.launch {
-            job.value = try {
+        lastBeat = SystemClock.elapsedRealtime()
+        running = scope.launch {
+            val watch = launch {
+                while (true) {
+                    delay(5_000)
+                    if (SystemClock.elapsedRealtime() - lastBeat > STALL_MS) {
+                        job.value = job.value.copy(stalled = true)
+                    }
+                }
+            }
+            try {
                 block()
-                Job(message = done, successSeq = seq + 1)
+                again = null
+                job.value = Job(message = done, successSeq = seq + 1)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Job(message = "فشلت العملية: ${e.localizedMessage}", failed = true, successSeq = seq)
+                val problem = Repo.problem(e)
+                // رسائلنا العربية (error) أوضح من الرسالة العامة، ونصوص القارئ لا تناسب المؤلف
+                val detail = when {
+                    e is IllegalStateException -> e.message ?: problem.body
+                    problem == Problem.OFFLINE || problem == Problem.SLOW || problem == Problem.SERVER ->
+                        "تحقق من الشبكة ثم اضغط إعادة المحاولة."
+                    problem == Problem.DENIED -> "تأكد من أنك دخلت بحساب المدير ومن قواعد Firestore."
+                    problem == Problem.UNKNOWN -> e.localizedMessage ?: problem.body
+                    else -> problem.body
+                }
+                job.value = Job(message = detail, failed = true, problem = problem, successSeq = seq)
+            } finally {
+                watch.cancel()
             }
         }
     }
 
+    fun retry() {
+        again?.invoke()
+    }
+
+    fun stop() {
+        if (!job.value.busy) return
+        running?.cancel()
+        job.value = Job(
+            message = "أوقفت العملية. قد تكتمل بعض الخطوات عند عودة الاتصال.",
+            failed = true, successSeq = job.value.successSeq,
+        )
+    }
+
+    fun dismiss() {
+        if (job.value.busy) return
+        again = null
+        job.value = Job(successSeq = job.value.successSeq)
+    }
+
     private fun progress(message: String, p: Float) {
-        job.value = job.value.copy(message = message, progress = p)
+        lastBeat = SystemClock.elapsedRealtime()
+        job.value = job.value.copy(message = message, progress = p, stalled = false)
     }
 
     /** يجعل meta/latest يشير دائماً إلى أحدث فصل منشور (للإشعارات). */
@@ -168,8 +234,8 @@ object AdminRepo {
         ctx: Context, number: Long, title: String, summary: String, uris: List<Uri>, publish: Boolean,
     ) {
         val c = ctx.applicationContext
+        val ref = Repo.db.collection("chapters").document()
         run("جاري التجهيز…", if (publish) "تم نشر الفصل $number ✓" else "حُفظ الفصل $number كمسودة ✓") {
-            val ref = Repo.db.collection("chapters").document()
             val cover = withContext(Dispatchers.Default) { Encoder.thumb(c, uris[0]) }
             // مستند غير منشور أولاً حتى لا يرى القراء فصلاً ناقصاً
             ref.set(
@@ -223,7 +289,8 @@ object AdminRepo {
 
     fun deleteChapter(ch: Chapter) = run("جاري حذف الفصل ${ch.number}…", "تم حذف الفصل ${ch.number}") {
         val ref = Repo.db.collection("chapters").document(ch.id)
-        ref.update("published", false).await()
+        // عند إعادة المحاولة قد يكون المستند حُذف
+        if (ref.get(Source.SERVER).await().exists()) ref.update("published", false).await()
         for (i in 0 until ch.pageCount) {
             progress("حذف الصفحات…", i.toFloat() / ch.pageCount)
             Repo.db.document(pagePath(ch.id, i)).delete().await()
@@ -234,8 +301,8 @@ object AdminRepo {
 
     fun uploadWork(ctx: Context, type: String, title: String, description: String, link: String, uri: Uri) {
         val c = ctx.applicationContext
+        val ref = Repo.db.collection("works").document()
         run("جاري رفع العمل…", "تم رفع العمل ✓") {
-            val ref = Repo.db.collection("works").document()
             val thumb = withContext(Dispatchers.Default) { Encoder.thumb(c, uri) }
             val main = withContext(Dispatchers.Default) { Encoder.page(c, uri) }
             Repo.db.document(workPath(ref.id)).set(mapOf("data" to Blob.fromBytes(main))).await()
@@ -259,9 +326,9 @@ object AdminRepo {
 
     fun saveCharacter(ctx: Context, id: String?, fields: Map<String, Any>, image: Uri?) {
         val c = ctx.applicationContext
+        val col = Repo.db.collection("characters")
+        val ref = if (id == null) col.document() else col.document(id)
         run("جاري حفظ الشخصية…", "تم حفظ الشخصية ✓") {
-            val col = Repo.db.collection("characters")
-            val ref = if (id == null) col.document() else col.document(id)
             val data = fields.toMutableMap()
             if (image != null) {
                 data["thumb"] = Blob.fromBytes(withContext(Dispatchers.Default) { Encoder.thumb(c, image) })
