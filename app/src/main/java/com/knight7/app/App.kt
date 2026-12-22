@@ -1,5 +1,7 @@
 package com.knight7.app
 
+import com.knight7.core.CrashGuard
+import com.knight7.core.K7Net
 import com.knight7.core.LoadingChoice
 import android.Manifest
 import android.annotation.SuppressLint
@@ -30,6 +32,8 @@ import java.util.concurrent.TimeUnit
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashGuard.install(this)
+        K7Net.start(this)
         Repo.init(this)
         LoadingChoice.init(this)
         Notifier.ensureChannel(this)
