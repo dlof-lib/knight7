@@ -1,5 +1,7 @@
 package com.knight7.admin
 
+import com.knight7.core.K7Notice
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -44,8 +46,9 @@ import com.knight7.core.Work
 
 @Composable
 fun ContentTab() {
-    val chapters by remember { Repo.chapters() }.collectAsState(ListState())
-    val works by remember { Repo.works() }.collectAsState(ListState())
+    var retry by remember { mutableIntStateOf(0) }
+    val chapters by remember(retry) { Repo.chapters() }.collectAsState(ListState())
+    val works by remember(retry) { Repo.works() }.collectAsState(ListState())
     val job by AdminRepo.job.collectAsState()
     var edit by remember { mutableStateOf<Chapter?>(null) }
     var delChapter by remember { mutableStateOf<Chapter?>(null) }
@@ -60,8 +63,13 @@ fun ContentTab() {
                 Stat("أعمال", works.list.size, Modifier.weight(1f))
             }
         }
-        (chapters.error ?: works.error)?.let {
-            item { Text(it, color = MaterialTheme.colorScheme.error) }
+        (chapters.problem ?: works.problem)?.let { p ->
+            item {
+                K7Notice(
+                    p.icon, p.title, p.body, accent = MaterialTheme.colorScheme.error,
+                    action = "إعادة المحاولة", onAction = { retry++ },
+                )
+            }
         }
         item { Text("الفصول", style = MaterialTheme.typography.titleMedium, color = K7.Crimson) }
         items(chapters.list, key = { "c" + it.id }) { c ->
