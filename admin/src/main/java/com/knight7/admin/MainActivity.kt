@@ -1,5 +1,8 @@
 package com.knight7.admin
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.Crossfade
+import androidx.activity.SystemBarStyle
 import android.app.Application
 import android.os.Bundle
 import android.view.WindowManager
@@ -46,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import com.google.firebase.auth.FirebaseUser
 import com.knight7.core.K7
 import com.knight7.core.K7Splash
-import androidx.compose.ui.res.painterResource
 import com.knight7.core.Knight7Theme
 import com.knight7.core.Repo
 import kotlinx.coroutines.launch
@@ -61,14 +63,18 @@ class AdminApp : Application() {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // التطبيق داكن دائماً، فتبقى أيقونات أشرطة النظام فاتحة
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
         setContent {
             Knight7Theme {
                 var splash by rememberSaveable { mutableStateOf(true) }
-                if (splash) {
-                    K7Splash(painterResource(R.drawable.logo_full), "لوحة المؤلف") { splash = false }
-                } else {
-                    Box(Modifier.fillMaxSize().safeDrawingPadding()) { Root() }
+                Crossfade(splash, animationSpec = tween(300), label = "splash") { showSplash ->
+                    if (showSplash) {
+                        K7Splash("لوحة المؤلف") { splash = false }
+                    } else {
+                        Box(Modifier.fillMaxSize().safeDrawingPadding()) { Root() }
+                    }
                 }
             }
         }
