@@ -1,5 +1,16 @@
 package com.knight7.admin
 
+import com.knight7.core.K7TopBar
+import com.knight7.core.K7TopAction
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.automirrored.filled.Logout
+import com.knight7.core.CrashGuard
+import com.knight7.core.K7CrashGate
+import com.knight7.core.K7Net
+import com.knight7.core.K7NetBanner
+import com.knight7.core.K7Notice
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.Crossfade
 import androidx.activity.SystemBarStyle
@@ -22,7 +33,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -56,6 +66,8 @@ import kotlinx.coroutines.launch
 class AdminApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashGuard.install(this)
+        K7Net.start(this)
         Repo.init(this)
     }
 }
@@ -73,7 +85,7 @@ class MainActivity : ComponentActivity() {
                     if (showSplash) {
                         K7Splash("لوحة المؤلف") { splash = false }
                     } else {
-                        Box(Modifier.fillMaxSize().safeDrawingPadding()) { Root() }
+                        Box(Modifier.fillMaxSize().safeDrawingPadding()) { K7CrashGate { Root() } }
                     }
                 }
             }
@@ -103,7 +115,7 @@ private fun LoginForm() {
     val scope = rememberCoroutineScope()
     var email by rememberSaveable { mutableStateOf("") }
     var pass by rememberSaveable { mutableStateOf("") }
-    var err by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<Pair<String, String>?>(null) }
     var busy by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
@@ -122,18 +134,21 @@ private fun LoginForm() {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth()
         )
-        if (err.isNotBlank()) Text(err, color = MaterialTheme.colorScheme.error)
+        K7NetBanner("لا يوجد اتصال بالإنترنت")
+        err?.let { (title, detail) ->
+            K7Notice(Icons.Default.ErrorOutline, title, detail, accent = MaterialTheme.colorScheme.error)
+        }
         Button(
             enabled = !busy && email.isNotBlank() && pass.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 scope.launch {
                     busy = true
-                    err = ""
+                    err = null
                     try {
                         AdminRepo.signIn(email, pass)
                     } catch (e: Exception) {
-                        err = e.localizedMessage ?: "فشل تسجيل الدخول"
+                        err = loginError(e)
                     } finally {
                         busy = false
                     }
@@ -157,6 +172,7 @@ private fun NotAdmin(u: FirebaseUser) {
 private fun Panel(u: FirebaseUser) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val holder = rememberSaveableStateHolder()
+    var leaving by remember { mutableStateOf(false) }
     val job by AdminRepo.job.collectAsState()
     val activity = androidx.compose.ui.platform.LocalContext.current as? MainActivity
     DisposableEffect(job.busy) {
@@ -165,31 +181,28 @@ private fun Panel(u: FirebaseUser) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("الفارس 7 · الإدارة", style = MaterialTheme.typography.titleLarge)
-                Text(u.email ?: "", style = MaterialTheme.typography.labelSmall, color = K7.Muted)
-            }
-            TextButton(onClick = { AdminRepo.signOut() }) { Text("خروج") }
+        K7TopBar("الفارس 7 · الإدارة", subtitle = u.email, logo = true) {
+            K7TopAction(Icons.AutoMirrored.Filled.Logout, "تسجيل الخروج", { leaving = true })
         }
-        ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
+        if (leaving) {
+            AlertDialog(
+                onDismissRequest = { leaving = false },
+                title = { Text("تسجيل الخروج؟") },
+                text = { Text(if (job.busy) "هناك عملية جارية، انتظر اكتمالها أولاً." else "ستحتاج إلى كلمة المرور للدخول من جديد.") },
+                confirmButton = {
+                    TextButton(enabled = !job.busy, onClick = { leaving = false; AdminRepo.signOut() }) { Text("خروج") }
+                },
+                dismissButton = { TextButton(onClick = { leaving = false }) { Text("إلغاء") } },
+            )
+        }
+        ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp, containerColor = K7.Panel) {
             listOf("المحتوى", "فصل", "عمل", "الشخصيات", "الإعلان").forEachIndexed { i, label ->
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label) })
             }
         }
-        // شريط الحالة ظاهر في كل التبويبات
-        if (job.busy) {
-            val p = job.progress
-            if (p == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-        }
-        if (job.message.isNotBlank()) {
-            Text(
-                job.message + if (job.busy) " — أبقِ التطبيق مفتوحاً" else "",
-                Modifier.padding(16.dp, 6.dp),
-                color = if (job.failed) MaterialTheme.colorScheme.error else K7.Gold
-            )
-        }
+        // حالة الشبكة والعملية ظاهرة في كل التبويبات
+        K7NetBanner("لا يوجد اتصال · لن يبدأ أي رفع")
+        JobStatus(job)
         holder.SaveableStateProvider(tab) {
             when (tab) {
                 0 -> ContentTab()
