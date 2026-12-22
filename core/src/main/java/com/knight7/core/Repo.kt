@@ -141,6 +141,15 @@ object Repo {
     suspend fun fresh(path: String): ByteArray? =
         db.document(path).get().await().getBlob("data")?.toBytes()
 
+    /** يحذف نسخة محلية تالفة حتى تُجلب من جديد. */
+    fun dropLocal(path: String) {
+        File(savedDir(), fileName(path)).delete()
+        File(cacheDir(), fileName(path)).delete()
+    }
+
+    /** تشخيص خطأ دون حاجة المستدعي إلى Context. */
+    fun problem(error: Throwable): Problem = problemOf(app, error)
+
     fun deleteLocalChapter(id: String) {
         listOf(savedDir(), cacheDir()).forEach { dir ->
             dir.listFiles()?.filter { it.name.startsWith("chapters_${id}_") }?.forEach { it.delete() }
