@@ -6,13 +6,74 @@ object Prefs {
     private fun sp(c: Context) = c.getSharedPreferences("k7", Context.MODE_PRIVATE)
 
     fun lastPage(c: Context, chapterId: String): Int = sp(c).getInt("p_$chapterId", 0)
-    fun setLastPage(c: Context, chapterId: String, page: Int) =
-        sp(c).edit().putInt("p_$chapterId", page).apply()
+    fun furthest(c: Context, chapterId: String): Int = sp(c).getInt("f_$chapterId", -1)
+    fun lastChapter(c: Context): String? = sp(c).getString("last_chapter", null)
+
+    fun saveProgress(c: Context, chapterId: String, page: Int) =
+        sp(c).edit()
+            .putInt("p_$chapterId", page)
+            .putInt("f_$chapterId", maxOf(page, furthest(c, chapterId)))
+            .putString("last_chapter", chapterId)
+            .apply()
 
     /** رقم آخر فصل رآه القارئ (-1 = لم يُحدَّد بعد). */
     fun lastSeen(c: Context): Long = sp(c).getLong("seen", -1L)
     fun setLastSeen(c: Context, n: Long) = sp(c).edit().putLong("seen", n).apply()
 
+    /** آخر فصل عُرض إعلانه داخل التطبيق (-1 = أول تشغيل). */
+    fun popupSeen(c: Context): Long = sp(c).getLong("popup", -1L)
+    fun setPopupSeen(c: Context, n: Long) = sp(c).edit().putLong("popup", n).apply()
+
+    fun announced(c: Context): String = sp(c).getString("announced", "") ?: ""
+    fun setAnnounced(c: Context, key: String) = sp(c).edit().putString("announced", key).apply()
+
     fun vertical(c: Context): Boolean = sp(c).getBoolean("vertical", false)
     fun setVertical(c: Context, v: Boolean) = sp(c).edit().putBoolean("vertical", v).apply()
+
+    /** true = يمين ← يسار (أسلوب المانجا). */
+    fun rtl(c: Context): Boolean = sp(c).getBoolean("rtl", true)
+    fun setRtl(c: Context, v: Boolean) = sp(c).edit().putBoolean("rtl", v).apply()
+
+    fun keepOn(c: Context): Boolean = sp(c).getBoolean("keep_on", true)
+    fun setKeepOn(c: Context, v: Boolean) = sp(c).edit().putBoolean("keep_on", v).apply()
+
+    fun tapZones(c: Context): Boolean = sp(c).getBoolean("tap_zones", true)
+    fun setTapZones(c: Context, v: Boolean) = sp(c).edit().putBoolean("tap_zones", v).apply()
+
+    /** تعتيم الصفحة من 0 إلى 0.7 */
+    fun dim(c: Context): Float = sp(c).getFloat("dim", 0f)
+    fun setDim(c: Context, v: Float) = sp(c).edit().putFloat("dim", v).apply()
+
+    fun background(c: Context): Int = sp(c).getInt("bg", 0)
+    fun setBackground(c: Context, v: Int) = sp(c).edit().putInt("bg", v).apply()
+
+    /** سرعة التمرير التلقائي (dp في الثانية). */
+    fun scrollSpeed(c: Context): Float = sp(c).getFloat("speed", 60f)
+    fun setScrollSpeed(c: Context, v: Float) = sp(c).edit().putFloat("speed", v).apply()
+
+    /** أعلى رقم فصل فتحه القارئ (لمنع حرق الشخصيات). */
+    fun reached(c: Context): Long = sp(c).getLong("reached", 1L)
+    fun setReached(c: Context, n: Long) {
+        if (n > reached(c)) sp(c).edit().putLong("reached", n).apply()
+    }
+
+    fun spoilerGuard(c: Context): Boolean = sp(c).getBoolean("spoiler", true)
+    fun setSpoilerGuard(c: Context, v: Boolean) = sp(c).edit().putBoolean("spoiler", v).apply()
+
+    fun bookmarks(c: Context): List<Bookmark> =
+        sp(c).getStringSet("marks", emptySet()).orEmpty().mapNotNull { s ->
+            val p = s.split('|')
+            val number = p.getOrNull(1)?.toLongOrNull()
+            val page = p.getOrNull(2)?.toIntOrNull()
+            if (number == null || page == null) null else Bookmark(p[0], number, page)
+        }.sortedWith(compareBy<Bookmark> { it.number }.thenBy { it.page })
+
+    fun toggleBookmark(c: Context, b: Bookmark) {
+        val set = sp(c).getStringSet("marks", emptySet()).orEmpty().toMutableSet()
+        val key = "${b.chapterId}|${b.number}|${b.page}"
+        if (!set.remove(key)) set.add(key)
+        sp(c).edit().putStringSet("marks", set).apply()
+    }
 }
+
+data class Bookmark(val chapterId: String, val number: Long, val page: Int)
