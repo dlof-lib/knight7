@@ -1,5 +1,6 @@
 package com.knight7.app
 
+import com.knight7.core.LoadingChoice
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Application
@@ -30,6 +31,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Repo.init(this)
+        LoadingChoice.init(this)
         Notifier.ensureChannel(this)
         // فحص كل ساعة (قراءة مستند واحد) — مجاني بدون Cloud Functions
         val req = PeriodicWorkRequestBuilder<NewChapterWorker>(1, TimeUnit.HOURS)
