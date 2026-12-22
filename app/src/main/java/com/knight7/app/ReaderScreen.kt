@@ -1,5 +1,7 @@
 package com.knight7.app
 
+import com.knight7.core.K7TopBar
+import com.knight7.core.K7TopAction
 import com.knight7.core.problemOf
 import com.knight7.core.isOnline
 import com.knight7.core.Problem
@@ -53,7 +55,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -61,7 +62,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -154,9 +154,9 @@ fun ReaderScreen(chapterId: String, startPage: Int, onBack: () -> Unit, onOpen: 
             c != null -> ReaderContent(c, startPage, previous, next, onBack, onOpen)
             problem != null -> K7Problem(
                 problem ?: Problem.UNKNOWN, Modifier.align(Alignment.Center),
-                onRetry = { retry++ }, onBack = onBack,
+                onRetry = { retry++ }, onBack = onBack, retryKey = "reader-$chapterId",
             )
-            else -> K7Loading()
+            else -> K7Loading(onRetry = { retry++ }, onBack = onBack)
         }
     }
 }
@@ -194,6 +194,7 @@ private fun ReaderContent(
     var rtl by remember { mutableStateOf(Prefs.rtl(ctx)) }
     var tapZones by remember { mutableStateOf(Prefs.tapZones(ctx)) }
     var dim by remember { mutableFloatStateOf(Prefs.dim(ctx)) }
+    var warm by remember { mutableFloatStateOf(Prefs.warm(ctx)) }
     var background by remember { mutableIntStateOf(Prefs.background(ctx).coerceIn(0, BACKGROUNDS.lastIndex)) }
     var speed by remember { mutableFloatStateOf(Prefs.scrollSpeed(ctx)) }
     var auto by remember { mutableStateOf(false) }
@@ -303,33 +304,22 @@ private fun ReaderContent(
             }
         }
 
+        if (warm > 0f) Box(Modifier.fillMaxSize().background(Color(0xFFFF8A00).copy(alpha = warm)))
         // طبقة التعتيم لا تستقبل اللمس
         if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
 
         AnimatedVisibility(visible = bars, modifier = Modifier.align(Alignment.TopCenter)) {
-            Row(
-                Modifier.fillMaxWidth().background(Color(0xE60D0B0C)).statusBarsPadding().padding(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            K7TopBar(
+                c.title, subtitle = "الفصل ${c.number}",
+                onBack = onBack, background = Color(0xF2181416),
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Color.White)
-                }
-                Text("الفصل ${c.number}: ${c.title}", Modifier.weight(1f), color = Color.White, maxLines = 1)
-                IconButton(onClick = {
-                    Prefs.toggleBookmark(ctx, Bookmark(c.id, c.number, current))
-                    marks = Prefs.bookmarks(ctx)
-                }) {
-                    Icon(
-                        if (marked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                        "علامة مرجعية", tint = if (marked) K7.Gold else Color.White
-                    )
-                }
-                IconButton(onClick = { showCast = true }) {
-                    Icon(Icons.Default.Groups, "شخصيات الفصل", tint = Color.White)
-                }
-                IconButton(onClick = { showSettings = true }) {
-                    Icon(Icons.Default.Tune, "خيارات القراءة", tint = Color.White)
-                }
+                K7TopAction(
+                    if (marked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, "علامة مرجعية",
+                    { Prefs.toggleBookmark(ctx, Bookmark(c.id, c.number, current)); marks = Prefs.bookmarks(ctx) },
+                    active = marked,
+                )
+                K7TopAction(Icons.Default.Groups, "شخصيات الفصل", { showCast = true })
+                K7TopAction(Icons.Default.Tune, "خيارات القراءة", { showSettings = true })
             }
         }
 
@@ -410,6 +400,8 @@ private fun ReaderContent(
                             )
                         }
                     }
+                    Text("فلتر دافئ للقراءة الليلية")
+                    Slider(value = warm, valueRange = 0f..0.35f, onValueChange = { warm = it; Prefs.setWarm(ctx, it) })
                     Text("تعتيم الشاشة")
                     Slider(value = dim, valueRange = 0f..0.7f, onValueChange = { dim = it; Prefs.setDim(ctx, it) })
                     Text("سرعة التمرير التلقائي (الوضع العمودي)")
@@ -436,11 +428,11 @@ private fun Option(label: String, checked: Boolean, onChange: (Boolean) -> Unit)
 private fun PageGrid(chapterId: String, count: Int, current: Int, onPick: (Int) -> Unit, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = K7.Ink) {
-            Column(Modifier.statusBarsPadding()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onClose) { Icon(Icons.Default.Close, "إغلاق") }
-                    Text("كل الصفحات", style = MaterialTheme.typography.titleLarge)
-                }
+            Column {
+                K7TopBar(
+                    "كل الصفحات", subtitle = "$count صفحة", onBack = onClose,
+                    backIcon = Icons.Default.Close, backLabel = "إغلاق",
+                )
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(100.dp),
                     state = rememberLazyGridState(initialFirstVisibleItemIndex = current),
@@ -496,7 +488,12 @@ private fun PageImage(
                 PageResult(null, Problem.NOT_FOUND)
             } else {
                 val bmp = withContext(Dispatchers.Default) { Images.decode(b) }
-                if (bmp == null) PageResult(null, Problem.UNKNOWN) else PageResult(bmp.asImageBitmap(), null)
+                if (bmp == null) {
+                    Repo.dropLocal(pagePath(chapterId, index)) // المحاولة التالية تجلب نسخة جديدة
+                    PageResult(null, Problem.IMAGE)
+                } else {
+                    PageResult(bmp.asImageBitmap(), null)
+                }
             }
         } catch (e: TimeoutCancellationException) {
             PageResult(null, if (isOnline(ctx)) Problem.SLOW else Problem.OFFLINE)
@@ -513,7 +510,12 @@ private fun PageImage(
         r == null -> Box(boxMod, Alignment.Center) { K7Loader() }
         image == null -> Box(
             if (zoom) boxMod else Modifier.fillMaxWidth().height(480.dp), Alignment.Center
-        ) { K7Problem(r.problem ?: Problem.UNKNOWN, onRetry = { retry++ }) }
+        ) {
+            K7Problem(
+                r.problem ?: Problem.UNKNOWN, onRetry = { retry++ },
+                retryKey = "page-$chapterId-$index", compact = true,
+            )
+        }
         zoom -> ZoomImage(image, isCurrent, onTap, onZoom)
         else -> Image(
             image, null,
