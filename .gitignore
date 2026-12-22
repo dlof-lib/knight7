@@ -5,3 +5,6 @@
 /build/
 /app/build/
 .DS_Store
+/build/
+/core/build/
+/admin/build/
