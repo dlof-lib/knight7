@@ -24,6 +24,7 @@ data class ListState<T>(
     val loaded: Boolean = false,
     val error: String? = null,
     val fromCache: Boolean = false,
+    val problem: Problem? = null,
 )
 
 data class LatestMeta(val number: Long, val title: String)
