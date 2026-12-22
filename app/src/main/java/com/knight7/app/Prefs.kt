@@ -1,5 +1,9 @@
 package com.knight7.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import java.time.LocalDate
 import android.content.Context
 
 object Prefs {
@@ -9,12 +13,38 @@ object Prefs {
     fun furthest(c: Context, chapterId: String): Int = sp(c).getInt("f_$chapterId", -1)
     fun lastChapter(c: Context): String? = sp(c).getString("last_chapter", null)
 
-    fun saveProgress(c: Context, chapterId: String, page: Int) =
+    /** يتغير عند تعليم فصل يدوياً حتى تعيد الواجهة رسم حالته. */
+    var readVersion by mutableIntStateOf(0)
+        private set
+
+    fun setRead(c: Context, chapterId: String, pageCount: Int, read: Boolean) {
+        val edit = sp(c).edit().remove("p_$chapterId")
+        if (read) edit.putInt("f_$chapterId", (pageCount - 1).coerceAtLeast(0)) else edit.remove("f_$chapterId")
+        edit.apply()
+        readVersion++
+    }
+
+    fun readingDays(c: Context): Set<Long> =
+        sp(c).getStringSet("days", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+
+    private fun markToday(c: Context) {
+        val today = LocalDate.now().toEpochDay().toString()
+        val days = sp(c).getStringSet("days", emptySet()).orEmpty()
+        if (today !in days) sp(c).edit().putStringSet("days", days + today).apply()
+    }
+
+    fun saveProgress(c: Context, chapterId: String, page: Int) {
+        markToday(c)
         sp(c).edit()
             .putInt("p_$chapterId", page)
             .putInt("f_$chapterId", maxOf(page, furthest(c, chapterId)))
             .putString("last_chapter", chapterId)
             .apply()
+    }
+
+    /** دفء الصفحة للقراءة الليلية من 0 إلى 0.35 */
+    fun warm(c: Context): Float = sp(c).getFloat("warm", 0f)
+    fun setWarm(c: Context, v: Float) = sp(c).edit().putFloat("warm", v).apply()
 
     /** رقم آخر فصل رآه القارئ (-1 = لم يُحدَّد بعد). */
     fun lastSeen(c: Context): Long = sp(c).getLong("seen", -1L)
