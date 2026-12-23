@@ -16,6 +16,8 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,7 +41,7 @@ import java.time.LocalDate
 fun shareChapter(context: Context, c: Chapter) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, "أقرأ الفصل ${c.number}: ${c.title} من «الفارس 7: حرب الملوك»")
+        .putExtra(Intent.EXTRA_TEXT, ShareKit.chapterText(c))
     runCatching { context.startActivity(Intent.createChooser(send, "مشاركة الفصل")) }
 }
 
@@ -64,18 +67,50 @@ fun ChapterMenu(c: Chapter, done: Boolean) {
     }
 }
 
-/** بطاقة إحصاءات القراءة أعلى «مكتبتي». */
+/** بطاقة إحصاءات القراءة أعلى «مكتبتي»، مع وقت القراءة وهدف الأسبوع. */
 @Composable
 fun ReadingStats(chapters: List<Chapter>) {
     val ctx = LocalContext.current
     Prefs.readVersion // إعادة الرسم عند تغيير حالة القراءة
     val done = chapters.count { it.pageCount > 0 && Prefs.furthest(ctx, it.id) + 1 >= it.pageCount }
     val pages = chapters.sumOf { (Prefs.furthest(ctx, it.id) + 1).coerceIn(0, it.pageCount) }
-    val streak = readingStreak(Prefs.readingDays(ctx), LocalDate.now().toEpochDay())
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Stat("فصول مكتملة", "$done/${chapters.size}", Modifier.weight(1f))
-        Stat("صفحات مقروءة", "$pages", Modifier.weight(1f))
-        Stat("أيام متتالية", "$streak", Modifier.weight(1f))
+    val today = LocalDate.now().toEpochDay()
+    val streak = readingStreak(Prefs.readingDays(ctx), today)
+    val secs = Prefs.readSeconds(ctx)
+    val time = if (secs >= 3600) "${secs / 3600} س ${(secs % 3600) / 60} د" else "${secs / 60} د"
+    var goal by remember { mutableIntStateOf(Prefs.weeklyGoal(ctx)) }
+    val week = Prefs.readingDays(ctx).count { it in (today - 6)..today }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Stat("فصول مكتملة", "$done/${chapters.size}", Modifier.weight(1f))
+            Stat("صفحات مقروءة", "$pages", Modifier.weight(1f))
+            Stat("أيام متتالية", "$streak", Modifier.weight(1f))
+            Stat("وقت القراءة", time, Modifier.weight(1f))
+        }
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = K7.PanelHigh)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (week >= goal) "🎉 حققت هدف الأسبوع: $week من $goal أيام" else "هدف الأسبوع: $week من $goal أيام",
+                    color = K7.Gold,
+                )
+                LinearProgressIndicator(
+                    progress = { (week.toFloat() / goal).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = K7.Gold,
+                    trackColor = K7.Panel,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("الهدف:", style = MaterialTheme.typography.labelSmall)
+                    listOf(3, 5, 7).forEach { g ->
+                        FilterChip(
+                            selected = goal == g,
+                            onClick = { goal = g; Prefs.setWeeklyGoal(ctx, g) },
+                            label = { Text("$g أيام") },
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
