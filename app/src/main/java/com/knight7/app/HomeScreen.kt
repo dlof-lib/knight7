@@ -1,5 +1,30 @@
 package com.knight7.app
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.material.icons.filled.Share
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.AlternateEmail
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.ui.text.style.TextAlign
 import com.knight7.core.K7TopBar
 import com.knight7.core.K7SearchBar
@@ -440,11 +465,121 @@ private fun SettingsTab() {
         }
         K7LogoLoader(96.dp, Modifier.align(Alignment.CenterHorizontally), LoadingChoice.style)
         Spacer(Modifier.height(8.dp))
+        AuthorLinks()
         Text("مساحة الصفحات المحفوظة: $mb م.ب", color = K7.Muted)
         OutlinedButton(onClick = { Downloads.clearCache(ctx); refresh++ }) {
             Text("مسح الذاكرة المؤقتة (تبقى التنزيلات)")
         }
     }
+    }
+}
+
+/** لكل منصة طابعها: خلفية البطاقة، وشكل خانة الأيقونة، ووصف قصير. */
+private class AuthorLink(
+    val name: String, val handle: String, val url: String, val icon: ImageVector,
+    val caption: String, val background: Brush, val badge: Shape,
+)
+
+private val AUTHOR_LINKS = listOf(
+    AuthorLink(
+        "Instagram", "@ab.oxo.pro", "https://www.instagram.com/ab.oxo.pro", Icons.Default.PhotoCamera,
+        "الرسومات والكواليس",
+        Brush.linearGradient(listOf(Color(0xFF515BD4), Color(0xFFB62D8E), Color(0xFFD9592B))),
+        RoundedCornerShape(14.dp),
+    ),
+    AuthorLink(
+        "X", "@aboo_2007", "https://x.com/aboo_2007", Icons.Default.AlternateEmail,
+        "الأخبار أولاً بأول",
+        Brush.linearGradient(listOf(Color.Black, Color(0xFF26292D))),
+        CircleShape,
+    ),
+    AuthorLink(
+        "YouTube", "@2AN0", "https://www.youtube.com/@2AN0", Icons.Default.Videocam,
+        "المقاطع والإعلانات",
+        Brush.linearGradient(listOf(Color(0xFFC4001A), Color(0xFF4A0009))),
+        RoundedCornerShape(8.dp),
+    ),
+)
+
+@Composable
+private fun AuthorLinks() {
+    val ctx = LocalContext.current
+    var visited by remember { mutableStateOf(Prefs.visitedLinks(ctx)) }
+    Card(
+        colors = CardDefaults.cardColors(containerColor = K7.Panel),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, Brush.horizontalGradient(listOf(K7.Gold, K7.Crimson))),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("تابع المؤلف", style = MaterialTheme.typography.titleLarge, color = K7.Gold)
+                    Text("اضغط للفتح · اضغط مطولاً للنسخ", style = MaterialTheme.typography.bodySmall, color = K7.Muted)
+                }
+                IconButton(onClick = {
+                    val text = AUTHOR_LINKS.joinToString("\n") { "${it.name}: ${it.url}" }
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                    runCatching { ctx.startActivity(Intent.createChooser(send, "مشاركة حسابات المؤلف")) }
+                }) { Icon(Icons.Default.Share, "مشاركة الحسابات", tint = K7.Gold) }
+            }
+            Spacer(Modifier.height(4.dp))
+            AUTHOR_LINKS.forEach { link ->
+                AuthorRow(link, link.url in visited) {
+                    Prefs.visitLink(ctx, link.url)
+                    visited = visited + link.url
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AuthorRow(link: AuthorLink, visited: Boolean, onOpened: () -> Unit) {
+    val ctx = LocalContext.current
+    val uri = LocalUriHandler.current
+    val clipboard = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "press")
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(16.dp))
+            .background(link.background)
+            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+            .combinedClickable(
+                interactionSource = source,
+                indication = LocalIndication.current,
+                onClickLabel = "فتح ${link.name}",
+                onLongClickLabel = "نسخ الرابط",
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    clipboard.setText(AnnotatedString(link.url))
+                    Toast.makeText(ctx, "نُسخ رابط ${link.name}", Toast.LENGTH_SHORT).show()
+                },
+                // لا تُسجَّل الزيارة إلا إن فُتح الرابط فعلاً
+                onClick = { runCatching { uri.openUri(link.url) }.onSuccess { onOpened() } },
+            )
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(48.dp).clip(link.badge).background(Color.White.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(link.icon, null, tint = Color.White) }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(link.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+            // المعرّف لاتيني: نثبّت اتجاهه حتى لا تنتقل @ إلى آخره
+            Text("\u2066${link.handle}\u2069", style = MaterialTheme.typography.bodySmall, color = Color.White)
+            Text(link.caption, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
+        }
+        Icon(
+            if (visited) Icons.Default.CheckCircle else Icons.Default.OpenInNew,
+            if (visited) "زرته" else null, Modifier.size(20.dp), tint = Color.White,
+        )
     }
 }
 
