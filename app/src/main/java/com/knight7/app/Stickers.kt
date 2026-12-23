@@ -118,12 +118,13 @@ object Stickers {
 }
 
 /** مشاركة ملف داخل التطبيق مع تطبيق آخر عبر رابط مؤقت. */
-fun shareFile(context: Context, file: File, mime: String, title: String) {
+fun shareFile(context: Context, file: File, mime: String, title: String, text: String? = null) {
     runCatching {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         val send = Intent(Intent.ACTION_SEND).setType(mime)
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (text != null) send.putExtra(Intent.EXTRA_TEXT, text)
         send.clipData = android.content.ClipData.newRawUri(null, uri)
         context.startActivity(Intent.createChooser(send, title))
     }
