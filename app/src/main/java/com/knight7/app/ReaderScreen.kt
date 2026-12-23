@@ -1,5 +1,7 @@
 package com.knight7.app
 
+import android.content.pm.ActivityInfo
+import kotlinx.coroutines.delay
 import com.knight7.core.K7TopBar
 import com.knight7.core.K7TopAction
 import com.knight7.core.problemOf
@@ -128,7 +130,11 @@ fun ReaderScreen(chapterId: String, startPage: Int, onBack: () -> Unit, onOpen: 
     LaunchedEffect(chapterId, retry) {
         problem = null
         try {
-            chapter = Downloads.get(ctx, chapterId) ?: withTimeout(20_000) { Repo.chapter(chapterId) }
+            chapter = if (isLocalBook(chapterId)) {
+                Imports.book(ctx, chapterId)?.toChapter() ?: error("الملف محذوف")
+            } else {
+                Downloads.get(ctx, chapterId) ?: withTimeout(20_000) { Repo.chapter(chapterId) }
+            }
         } catch (e: TimeoutCancellationException) {
             problem = if (isOnline(ctx)) Problem.SLOW else Problem.OFFLINE
         } catch (e: CancellationException) {
@@ -141,6 +147,7 @@ fun ReaderScreen(chapterId: String, startPage: Int, onBack: () -> Unit, onOpen: 
     }
     LaunchedEffect(chapter?.number) {
         val number = chapter?.number ?: return@LaunchedEffect
+        if (isLocalBook(chapterId)) return@LaunchedEffect
         Prefs.setReached(ctx, number)
         val online = Repo.chapters().first().list.filter { it.published }
         val all = (online + Downloads.list(ctx)).distinctBy { it.id }
@@ -179,6 +186,25 @@ private fun ImmersiveMode(showBars: Boolean) {
     }
 }
 
+@Composable
+private fun ScreenOrientation(mode: Int) {
+    val ctx = LocalContext.current
+    DisposableEffect(mode) {
+        val activity = ctx as? Activity
+        activity?.requestedOrientation = when (mode) {
+            1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        // عند مغادرة القارئ يعود التطبيق لاتجاه الجهاز (ولا نغيّره أثناء إعادة إنشاء الشاشة بالتدوير)
+        onDispose {
+            if (activity?.isChangingConfigurations == false) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+}
+
 private val BACKGROUNDS = listOf("أسود" to Color.Black, "رمادي" to Color(0xFF3A3A3A), "ورقي" to K7.Paper)
 
 @Composable
@@ -190,6 +216,7 @@ private fun ReaderContent(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val n = c.pageCount.coerceAtLeast(1)
+    val local = isLocalBook(c.id)
     var vertical by remember { mutableStateOf(Prefs.vertical(ctx)) }
     var rtl by remember { mutableStateOf(Prefs.rtl(ctx)) }
     var tapZones by remember { mutableStateOf(Prefs.tapZones(ctx)) }
@@ -209,6 +236,24 @@ private fun ReaderContent(
     var showCast by remember { mutableStateOf(false) }
     val release by remember { Repo.nextRelease() }.collectAsState(null)
     ImmersiveMode(bars)
+    var orientation by remember { mutableIntStateOf(Prefs.orientation(ctx)) }
+    var rest by remember { mutableIntStateOf(Prefs.restMinutes(ctx)) }
+    var restNow by remember { mutableStateOf(false) }
+    ScreenOrientation(orientation)
+    val view = LocalView.current
+    LaunchedEffect(rest) {
+        if (rest <= 0) return@LaunchedEffect
+        var minutes = 0
+        while (isActive) {
+            delay(60_000)
+            if (!view.hasWindowFocus()) continue // لا نحسب الوقت والتطبيق في الخلفية
+            if (++minutes >= rest) {
+                minutes = 0
+                auto = false
+                restNow = true
+            }
+        }
+    }
 
     val marked = marks.any { it.chapterId == c.id && it.page == current }
     val pager: PagerState = rememberPagerState(initialPage = current, pageCount = { n })
@@ -252,7 +297,7 @@ private fun ReaderContent(
             snapshotFlow { pager.currentPage }.collect { p ->
                 onPage(p)
                 zoomed = false
-                for (j in p + 1..minOf(p + 2, n - 1)) launch { runCatching { Repo.blob(pagePath(c.id, j)) } }
+                for (j in p + 1..minOf(p + 2, n - 1)) launch { runCatching { pageBytes(ctx, c.id, j) } }
             }
         }
     }
@@ -310,7 +355,7 @@ private fun ReaderContent(
 
         AnimatedVisibility(visible = bars, modifier = Modifier.align(Alignment.TopCenter)) {
             K7TopBar(
-                c.title, subtitle = "الفصل ${c.number}",
+                c.title, subtitle = if (local) "ملف مستورد" else "الفصل ${c.number}",
                 onBack = onBack, background = Color(0xF2181416),
             ) {
                 K7TopAction(
@@ -318,7 +363,7 @@ private fun ReaderContent(
                     { Prefs.toggleBookmark(ctx, Bookmark(c.id, c.number, current)); marks = Prefs.bookmarks(ctx) },
                     active = marked,
                 )
-                K7TopAction(Icons.Default.Groups, "شخصيات الفصل", { showCast = true })
+                if (!local) K7TopAction(Icons.Default.Groups, "شخصيات الفصل", { showCast = true })
                 K7TopAction(Icons.Default.Tune, "خيارات القراءة", { showSettings = true })
             }
         }
@@ -334,6 +379,7 @@ private fun ReaderContent(
                         Icon(Icons.Default.GridView, "كل الصفحات", tint = Color.White)
                     }
                     Text("${current + 1} / $n", color = Color.White, modifier = Modifier.padding(horizontal = 12.dp))
+                    PageActions(c.id, current)
                     if (vertical) {
                         IconButton(onClick = { auto = !auto; if (auto) bars = false }) {
                             Icon(
@@ -354,14 +400,14 @@ private fun ReaderContent(
                     }
                 }
                 val upcoming = release
-                if (next == null && upcoming != null && upcoming.number > c.number && current == n - 1) {
+                if (!local && next == null && upcoming != null && upcoming.number > c.number && current == n - 1) {
                     val days = (upcoming.releaseAt - System.currentTimeMillis()).coerceAtLeast(0) / 86_400_000
                     Text(
                         if (days > 0) "الفصل ${upcoming.number} بعد $days يوم" else "الفصل ${upcoming.number} قريباً جداً",
                         color = K7.Gold
                     )
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                if (!local) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(enabled = previous != null, onClick = { previous?.let { onOpen(it.id) } }) {
                         Text("الفصل السابق")
                     }
@@ -373,6 +419,14 @@ private fun ReaderContent(
         }
     }
 
+    if (restNow) {
+        AlertDialog(
+            onDismissRequest = { restNow = false },
+            title = { Text("استرح قليلاً") },
+            text = { Text("تقرأ منذ $rest دقيقة. أرح عينيك وانظر بعيداً لحظات، وصفحتك محفوظة.") },
+            confirmButton = { TextButton(onClick = { restNow = false }) { Text("متابعة") } },
+        )
+    }
     if (showPages) {
         PageGrid(c.id, n, current, onPick = { jump(it); showPages = false }, onClose = { showPages = false })
     }
@@ -404,6 +458,26 @@ private fun ReaderContent(
                     Slider(value = warm, valueRange = 0f..0.35f, onValueChange = { warm = it; Prefs.setWarm(ctx, it) })
                     Text("تعتيم الشاشة")
                     Slider(value = dim, valueRange = 0f..0.7f, onValueChange = { dim = it; Prefs.setDim(ctx, it) })
+                    Text("اتجاه الشاشة")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("تلقائي", "طولي", "عرضي").forEachIndexed { i, label ->
+                            FilterChip(
+                                selected = orientation == i,
+                                onClick = { orientation = i; Prefs.setOrientation(ctx, i) },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    Text("ذكّرني بالراحة (دقائق)")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0, 20, 40, 60).forEach { m ->
+                            FilterChip(
+                                selected = rest == m,
+                                onClick = { rest = m; Prefs.setRestMinutes(ctx, m) },
+                                label = { Text(if (m == 0) "لا" else "$m") }
+                            )
+                        }
+                    }
                     Text("سرعة التمرير التلقائي (الوضع العمودي)")
                     Slider(
                         value = speed, valueRange = 20f..200f,
@@ -441,9 +515,10 @@ private fun PageGrid(chapterId: String, count: Int, current: Int, onPick: (Int) 
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(count) { i ->
+                        val context = LocalContext.current
                         val img by produceState<ImageBitmap?>(null, chapterId, i) {
                             value = try {
-                                Repo.blob(pagePath(chapterId, i))?.let {
+                                pageBytes(context, chapterId, i)?.let {
                                     withContext(Dispatchers.Default) { Images.decode(it, 120_000)?.asImageBitmap() }
                                 }
                             } catch (e: CancellationException) {
@@ -483,14 +558,15 @@ private fun PageImage(
     val result by produceState<PageResult?>(null, chapterId, index, retry) {
         value = null // يظهر المؤشر أثناء إعادة المحاولة
         value = try {
-            val b = withTimeout(30_000) { Repo.blob(pagePath(chapterId, index)) }
+            val b = withTimeout(30_000) { pageBytes(ctx, chapterId, index) }
             if (b == null) {
                 PageResult(null, Problem.NOT_FOUND)
             } else {
                 val bmp = withContext(Dispatchers.Default) { Images.decode(b) }
                 if (bmp == null) {
-                    Repo.dropLocal(pagePath(chapterId, index)) // المحاولة التالية تجلب نسخة جديدة
-                    PageResult(null, Problem.IMAGE)
+                    val local = isLocalBook(chapterId)
+                    if (!local) Repo.dropLocal(pagePath(chapterId, index)) // المحاولة التالية تجلب نسخة جديدة
+                    PageResult(null, if (local) Problem.BAD_FILE else Problem.IMAGE)
                 } else {
                     PageResult(bmp.asImageBitmap(), null)
                 }
