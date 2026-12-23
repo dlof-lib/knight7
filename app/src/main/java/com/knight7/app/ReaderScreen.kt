@@ -41,6 +41,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -239,6 +241,10 @@ private fun ReaderContent(
     var showCast by remember { mutableStateOf(false) }
     var showTerms by remember { mutableStateOf(false) }
     var focus by remember { mutableStateOf(Prefs.focus(ctx)) }
+    var autoFocus by remember { mutableStateOf(Prefs.autoFocus(ctx)) }
+    val inScene = !local && FocusScenes.has(c.number, current)
+    val focusOn = focus || (autoFocus && inScene)
+    LaunchedEffect(autoFocus && inScene) { if (autoFocus && inScene) bars = false }
     val release by remember { Repo.nextRelease() }.collectAsState(null)
     ImmersiveMode(bars)
     var orientation by remember { mutableIntStateOf(Prefs.orientation(ctx)) }
@@ -370,14 +376,16 @@ private fun ReaderContent(
         // طبقة التعتيم لا تستقبل اللمس
         if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
         // وضع التركيز: تظليل الأطراف ليبقى النظر على مركز الصفحة
-        if (focus) Box(
-            Modifier.fillMaxSize().background(
-                Brush.radialGradient(
-                    0.55f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = 0.8f),
+        AnimatedVisibility(visible = focusOn, enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.radialGradient(
+                        0.55f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.8f),
+                    )
                 )
             )
-        )
+        }
 
         if (hasNote && !vertical && !bars && current == n - 1) {
             NoteButton(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)) { showNote = true }
@@ -487,6 +495,7 @@ private fun ReaderContent(
                         focus = it; Prefs.setFocus(ctx, it)
                         if (it) { bars = false; showSettings = false }
                     }
+                    Option("تركيز تلقائي في لوحات القتال", autoFocus) { autoFocus = it; Prefs.setAutoFocus(ctx, it) }
                     Option("قراءة عمودية", vertical) { vertical = it; zoomed = false; Prefs.setVertical(ctx, it) }
                     Option("اتجاه المانجا (يمين ← يسار)", rtl) { rtl = it; Prefs.setRtl(ctx, it) }
                     Option("تقليب بلمس الحافة", tapZones) { tapZones = it; Prefs.setTapZones(ctx, it) }
