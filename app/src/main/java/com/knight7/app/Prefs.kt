@@ -99,6 +99,10 @@ object Prefs {
     fun dim(c: Context): Float = sp(c).getFloat("dim", 0f)
     fun setDim(c: Context, v: Float) = sp(c).edit().putFloat("dim", v).apply()
 
+    /** وضع التركيز (على طريقة عمر): إخفاء الأشرطة وتظليل الأطراف. */
+    fun focus(c: Context): Boolean = sp(c).getBoolean("focus", false)
+    fun setFocus(c: Context, v: Boolean) = sp(c).edit().putBoolean("focus", v).apply()
+
     fun background(c: Context): Int = sp(c).getInt("bg", 0)
     fun setBackground(c: Context, v: Int) = sp(c).edit().putInt("bg", v).apply()
 
