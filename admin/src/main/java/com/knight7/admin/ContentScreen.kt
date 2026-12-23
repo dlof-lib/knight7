@@ -51,6 +51,7 @@ fun ContentTab() {
     var retry by remember { mutableIntStateOf(0) }
     val chapters by remember(retry) { Repo.chapters() }.collectAsState(ListState())
     val works by remember(retry) { Repo.works() }.collectAsState(ListState())
+    val characters by remember(retry) { Repo.characters() }.collectAsState(ListState())
     val job by AdminRepo.job.collectAsState()
     var edit by remember { mutableStateOf<Chapter?>(null) }
     var delChapter by remember { mutableStateOf<Chapter?>(null) }
@@ -59,7 +60,12 @@ fun ContentTab() {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableIntStateOf(0) }
     val shown = chapters.list.filter {
-        (filter == 0 || it.published == (filter == 1)) &&
+        when (filter) {
+            1 -> it.published
+            2 -> !it.published
+            3 -> it.authorNote.isBlank()
+            else -> true
+        } &&
             (query.isBlank() || it.title.contains(query.trim(), true) || it.number.toString() == query.trim())
     }
     val numbers = chapters.list.map { it.number }
@@ -81,6 +87,7 @@ fun ContentTab() {
                 )
             }
         }
+        item { SecretsSummary(characters.list) }
         item { Text("الفصول", style = MaterialTheme.typography.titleMedium, color = K7.Crimson) }
         item { ContentTools(query, { query = it }, filter, { filter = it }, numbers) }
         if (shown.isEmpty() && chapters.list.isNotEmpty()) item { Text("لا توجد فصول مطابقة", color = K7.Muted) }
@@ -96,6 +103,11 @@ fun ContentTab() {
                         Text(
                             "${c.pageCount} صفحة · " + (if (c.published) "منشور" else "مسودة") + " · اضغط الغلاف للمعاينة",
                             style = MaterialTheme.typography.labelSmall, color = K7.Muted
+                        )
+                        val cast = characters.list.count { c.number in it.chapters }
+                        Text(
+                            (if (c.authorNote.isBlank()) "بلا ملاحظة" else "✍️ فيه ملاحظة") + " · الشخصيات: $cast",
+                            style = MaterialTheme.typography.labelSmall, color = K7.Gold
                         )
                     }
                     IconButton(enabled = !job.busy, onClick = { AdminRepo.setPublished(c, !c.published) }) {
@@ -148,6 +160,7 @@ private fun EditDialog(c: Chapter, all: List<Chapter>, onClose: () -> Unit) {
     var number by remember { mutableStateOf(c.number.toString()) }
     var title by remember { mutableStateOf(c.title) }
     var summary by remember { mutableStateOf(c.summary) }
+    var note by remember { mutableStateOf(c.authorNote) }
     val value = number.toLongOrNull()
     val duplicate = all.any { it.id != c.id && it.number == value }
     AlertDialog(
@@ -162,12 +175,13 @@ private fun EditDialog(c: Chapter, all: List<Chapter>, onClose: () -> Unit) {
                 )
                 OutlinedTextField(title, { title = it }, label = { Text("العنوان") }, singleLine = true)
                 OutlinedTextField(summary, { summary = it }, label = { Text("اللمحة") }, minLines = 2)
+                OutlinedTextField(note, { note = it }, label = { Text("ملاحظة المؤلف") }, minLines = 3, maxLines = 6)
             }
         },
         confirmButton = {
             TextButton(
                 enabled = value != null && !duplicate && title.isNotBlank(),
-                onClick = { AdminRepo.editChapter(c, value!!, title.trim(), summary.trim()); onClose() }
+                onClick = { AdminRepo.editChapter(c, value!!, title.trim(), summary.trim(), note.trim()); onClose() }
             ) { Text("حفظ") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("إلغاء") } }
