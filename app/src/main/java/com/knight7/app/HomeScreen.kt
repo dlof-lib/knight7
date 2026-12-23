@@ -435,6 +435,10 @@ private fun SettingsTab() {
     var spoiler by remember { mutableStateOf(Prefs.spoilerGuard(ctx)) }
     var daily by remember { mutableStateOf(Prefs.dailyReminder(ctx)) }
     var refresh by remember { mutableIntStateOf(0) }
+    var taps by remember { mutableIntStateOf(0) }
+    var toolsOn by remember { mutableStateOf(Prefs.toolsUnlocked(ctx)) }
+    var showTools by remember { mutableStateOf(false) }
+    if (showTools) HiddenToolsDialog { showTools = false }
     val mb = remember(refresh) { Downloads.size() / (1024 * 1024) }
 
     Column(Modifier.fillMaxSize()) {
@@ -466,7 +470,20 @@ private fun SettingsTab() {
         K7LogoLoader(96.dp, Modifier.align(Alignment.CenterHorizontally), LoadingChoice.style)
         Spacer(Modifier.height(8.dp))
         AuthorLinks()
-        Text("مساحة الصفحات المحفوظة: $mb م.ب", color = K7.Muted)
+        Text(
+            "مساحة الصفحات المحفوظة: $mb م.ب", color = K7.Muted,
+            // سر: 7 ضغطات متتالية تفتح الأدوات المخفية
+            modifier = Modifier.clickable {
+                if (toolsOn) return@clickable
+                taps++
+                if (taps >= 7) {
+                    toolsOn = true; Prefs.setToolsUnlocked(ctx, true)
+                    Toast.makeText(ctx, "🔓 فُتحت الأدوات المخفية", Toast.LENGTH_SHORT).show()
+                    showTools = true
+                }
+            },
+        )
+        if (toolsOn) Button(onClick = { showTools = true }) { Text("🔓 الأدوات المخفية") }
         OutlinedButton(onClick = { Downloads.clearCache(ctx); refresh++ }) {
             Text("مسح الذاكرة المؤقتة (تبقى التنزيلات)")
         }
@@ -514,7 +531,7 @@ private fun AuthorLinks() {
             Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("تابع المؤلف", style = MaterialTheme.typography.titleLarge, color = K7.Gold)
-                    Text("اضغط للفتح · اضغط مطولاً للنسخ", style = MaterialTheme.typography.bodySmall, color = K7.Muted)
+                    Text("اضغط للفتح داخل التطبيق · اضغط مطولاً للنسخ", style = MaterialTheme.typography.bodySmall, color = K7.Muted)
                 }
                 IconButton(onClick = {
                     val text = AUTHOR_LINKS.joinToString("\n") { "${it.name}: ${it.url}" }
@@ -540,6 +557,8 @@ private fun AuthorRow(link: AuthorLink, visited: Boolean, onOpened: () -> Unit) 
     val uri = LocalUriHandler.current
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
+    var web by remember { mutableStateOf(false) }
+    if (web) SocialWebDialog(link.name, link.url) { web = false }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "press")
@@ -560,8 +579,8 @@ private fun AuthorRow(link: AuthorLink, visited: Boolean, onOpened: () -> Unit) 
                     clipboard.setText(AnnotatedString(link.url))
                     Toast.makeText(ctx, "نُسخ رابط ${link.name}", Toast.LENGTH_SHORT).show()
                 },
-                // لا تُسجَّل الزيارة إلا إن فُتح الرابط فعلاً
-                onClick = { runCatching { uri.openUri(link.url) }.onSuccess { onOpened() } },
+                // يُفتح داخل التطبيق (متصفح مدمج)، ويمكن الانتقال للمتصفح من الشريط العلوي
+                onClick = { web = true; onOpened() },
             )
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
