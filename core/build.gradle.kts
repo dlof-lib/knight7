@@ -29,4 +29,6 @@ dependencies {
     api("com.google.firebase:firebase-firestore")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+    // فك CBZ/CBR/CB7/CBT (استيراد القارئ ورفع المؤلف)
+    implementation("me.zhanghai.android.libarchive:library:1.1.6")
 }
