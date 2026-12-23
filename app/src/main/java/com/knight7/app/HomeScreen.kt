@@ -434,6 +434,10 @@ private fun SettingsTab() {
     var tapZones by remember { mutableStateOf(Prefs.tapZones(ctx)) }
     var spoiler by remember { mutableStateOf(Prefs.spoilerGuard(ctx)) }
     var daily by remember { mutableStateOf(Prefs.dailyReminder(ctx)) }
+    var volumeKeys by remember { mutableStateOf(Prefs.volumeKeys(ctx)) }
+    var haptic by remember { mutableStateOf(Prefs.haptic(ctx)) }
+    var notifyNew by remember { mutableStateOf(Prefs.notifyChapters(ctx)) }
+    var preAlert by remember { mutableStateOf(Prefs.preAlert(ctx)) }
     var refresh by remember { mutableIntStateOf(0) }
     var taps by remember { mutableIntStateOf(0) }
     var toolsOn by remember { mutableStateOf(Prefs.toolsUnlocked(ctx)) }
@@ -457,6 +461,10 @@ private fun SettingsTab() {
         SettingSwitch("تذكير يومي بالقراءة (مساءً)", daily) {
             daily = it; Prefs.setDailyReminder(ctx, it); ReadingReminder.schedule(ctx, it)
         }
+        SettingSwitch("تقليب الصفحات بأزرار الصوت (الخفض = التالية)", volumeKeys) { volumeKeys = it; Prefs.setVolumeKeys(ctx, it) }
+        SettingSwitch("اهتزاز خفيف عند تقليب الصفحة", haptic) { haptic = it; Prefs.setHaptic(ctx, it) }
+        SettingSwitch("إشعار عند صدور فصل جديد", notifyNew) { notifyNew = it; Prefs.setNotifyChapters(ctx, it) }
+        SettingSwitch("تنبيه قبل نزول الفصل القادم بساعة", preAlert) { preAlert = it; Prefs.setPreAlert(ctx, it) }
         Text("شكل التحميل")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LoadStyle.entries.forEach { s ->
@@ -484,6 +492,7 @@ private fun SettingsTab() {
             },
         )
         if (toolsOn) Button(onClick = { showTools = true }) { Text("🔓 الأدوات المخفية") }
+        BackupSection()
         OutlinedButton(onClick = { Downloads.clearCache(ctx); refresh++ }) {
             Text("مسح الذاكرة المؤقتة (تبقى التنزيلات)")
         }
