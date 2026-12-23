@@ -111,6 +111,32 @@ object Prefs {
     fun toolsUnlocked(c: Context): Boolean = sp(c).getBoolean("tools", false)
     fun setToolsUnlocked(c: Context, v: Boolean) = sp(c).edit().putBoolean("tools", v).apply()
 
+    /** إشعار عند صدور فصل جديد (مفعّل افتراضياً). */
+    fun notifyChapters(c: Context): Boolean = sp(c).getBoolean("notify_chapters", true)
+    fun setNotifyChapters(c: Context, v: Boolean) = sp(c).edit().putBoolean("notify_chapters", v).apply()
+
+    /** تنبيه قبل نزول الفصل بساعة (اختياري). */
+    fun preAlert(c: Context): Boolean = sp(c).getBoolean("pre_alert", false)
+    fun setPreAlert(c: Context, v: Boolean) = sp(c).edit().putBoolean("pre_alert", v).apply()
+    fun preAnnounced(c: Context): String = sp(c).getString("pre_announced", "") ?: ""
+    fun setPreAnnounced(c: Context, v: String) = sp(c).edit().putString("pre_announced", v).apply()
+
+    /** تقليب الصفحات بأزرار الصوت (مغلق افتراضياً). */
+    fun volumeKeys(c: Context): Boolean = sp(c).getBoolean("volume_keys", false)
+    fun setVolumeKeys(c: Context, v: Boolean) = sp(c).edit().putBoolean("volume_keys", v).apply()
+
+    /** اهتزاز خفيف عند تقليب الصفحة (مغلق افتراضياً). */
+    fun haptic(c: Context): Boolean = sp(c).getBoolean("haptic", false)
+    fun setHaptic(c: Context, v: Boolean) = sp(c).edit().putBoolean("haptic", v).apply()
+
+    /** مجموع وقت القراءة الفعلي بالثواني (والتطبيق في المقدمة فقط). */
+    fun readSeconds(c: Context): Long = sp(c).getLong("read_seconds", 0L)
+    fun addReadSeconds(c: Context, s: Int) = sp(c).edit().putLong("read_seconds", readSeconds(c) + s).apply()
+
+    /** هدف القراءة الأسبوعي بعدد الأيام (3 أو 5 أو 7). */
+    fun weeklyGoal(c: Context): Int = sp(c).getInt("weekly_goal", 5)
+    fun setWeeklyGoal(c: Context, v: Int) = sp(c).edit().putInt("weekly_goal", v).apply()
+
     fun background(c: Context): Int = sp(c).getInt("bg", 0)
     fun setBackground(c: Context, v: Int) = sp(c).edit().putInt("bg", v).apply()
 
