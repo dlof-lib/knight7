@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
@@ -88,6 +89,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -226,7 +228,7 @@ private fun ReaderContent(
     var background by remember { mutableIntStateOf(Prefs.background(ctx).coerceIn(0, BACKGROUNDS.lastIndex)) }
     var speed by remember { mutableFloatStateOf(Prefs.scrollSpeed(ctx)) }
     var auto by remember { mutableStateOf(false) }
-    var bars by remember { mutableStateOf(true) }
+    var bars by remember { mutableStateOf(!Prefs.focus(ctx)) }
     var current by remember {
         mutableIntStateOf((if (startPage >= 0) startPage else Prefs.lastPage(ctx, c.id)).coerceIn(0, n - 1))
     }
@@ -235,6 +237,8 @@ private fun ReaderContent(
     var showSettings by remember { mutableStateOf(false) }
     var showPages by remember { mutableStateOf(false) }
     var showCast by remember { mutableStateOf(false) }
+    var showTerms by remember { mutableStateOf(false) }
+    var focus by remember { mutableStateOf(Prefs.focus(ctx)) }
     val release by remember { Repo.nextRelease() }.collectAsState(null)
     ImmersiveMode(bars)
     var orientation by remember { mutableIntStateOf(Prefs.orientation(ctx)) }
@@ -365,6 +369,15 @@ private fun ReaderContent(
         if (warm > 0f) Box(Modifier.fillMaxSize().background(Color(0xFFFF8A00).copy(alpha = warm)))
         // طبقة التعتيم لا تستقبل اللمس
         if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
+        // وضع التركيز: تظليل الأطراف ليبقى النظر على مركز الصفحة
+        if (focus) Box(
+            Modifier.fillMaxSize().background(
+                Brush.radialGradient(
+                    0.55f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.8f),
+                )
+            )
+        )
 
         if (hasNote && !vertical && !bars && current == n - 1) {
             NoteButton(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)) { showNote = true }
@@ -380,6 +393,7 @@ private fun ReaderContent(
                     { Prefs.toggleBookmark(ctx, Bookmark(c.id, c.number, current)); marks = Prefs.bookmarks(ctx) },
                     active = marked,
                 )
+                if (!local) K7TopAction(Icons.Default.Bolt, "مصطلحات الفصل", { showTerms = true })
                 if (!local) K7TopAction(Icons.Default.Groups, "شخصيات الفصل", { showCast = true })
                 K7TopAction(Icons.Default.Tune, "خيارات القراءة", { showSettings = true })
             }
@@ -449,6 +463,7 @@ private fun ReaderContent(
         PageGrid(c.id, n, current, onPick = { jump(it); showPages = false }, onClose = { showPages = false })
     }
     if (showCast) ChapterCast(c.number) { showCast = false }
+    if (showTerms) CodexDialog(c.number) { showTerms = false }
     if (showNote) {
         AlertDialog(
             onDismissRequest = { showNote = false },
@@ -468,6 +483,10 @@ private fun ReaderContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Option("وضع المؤلف (ملاحظاته بعد الفصل)", authorMode) { authorMode = it; Prefs.setAuthorMode(ctx, it) }
+                    Option("وضع التركيز (تظليل الأطراف وإخفاء الأشرطة)", focus) {
+                        focus = it; Prefs.setFocus(ctx, it)
+                        if (it) { bars = false; showSettings = false }
+                    }
                     Option("قراءة عمودية", vertical) { vertical = it; zoomed = false; Prefs.setVertical(ctx, it) }
                     Option("اتجاه المانجا (يمين ← يسار)", rtl) { rtl = it; Prefs.setRtl(ctx, it) }
                     Option("تقليب بلمس الحافة", tapZones) { tapZones = it; Prefs.setTapZones(ctx, it) }
