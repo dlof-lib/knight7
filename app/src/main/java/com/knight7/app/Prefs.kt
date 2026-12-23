@@ -24,6 +24,30 @@ object Prefs {
         readVersion++
     }
 
+    /** يتغير عند نيل وسام أو كشف سر. */
+    var awardsVersion by mutableIntStateOf(0)
+        private set
+
+    fun earned(c: Context): Set<String> = sp(c).getStringSet("earned", emptySet()).orEmpty()
+
+    /** يعيد true إن أضيف شيء جديد. */
+    fun earn(c: Context, ids: Collection<String>): Boolean {
+        val old = earned(c)
+        if (old.containsAll(ids)) return false
+        sp(c).edit().putStringSet("earned", old + ids).apply()
+        awardsVersion++
+        return true
+    }
+
+    /** وضع المؤلف: إظهار ملاحظاته بعد قراءة الفصل. */
+    fun authorMode(c: Context): Boolean = sp(c).getBoolean("author_mode", true)
+    fun setAuthorMode(c: Context, v: Boolean) = sp(c).edit().putBoolean("author_mode", v).apply()
+
+    /** حسابات المؤلف التي فتحها القارئ. */
+    fun visitedLinks(c: Context): Set<String> = sp(c).getStringSet("visited", emptySet()).orEmpty()
+    fun visitLink(c: Context, url: String) =
+        sp(c).edit().putStringSet("visited", visitedLinks(c) + url).apply()
+
     fun readingDays(c: Context): Set<Long> =
         sp(c).getStringSet("days", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
 
