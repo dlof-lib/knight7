@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DropdownMenu
@@ -42,7 +43,7 @@ private suspend fun pageBitmap(context: Context, chapterId: String, index: Int):
 
 /** قائمة الصفحة الحالية: ملصق، مشاركة، حفظ كصورة. */
 @Composable
-fun PageActions(chapterId: String, page: Int) {
+fun PageActions(chapterId: String, page: Int, chapterNumber: Long = 0, total: Int = 0) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
@@ -88,13 +89,35 @@ fun PageActions(chapterId: String, page: Int) {
                     withPage(page) { bitmap ->
                         val file = withContext(Dispatchers.IO) {
                             runCatching {
-                                val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
-                                File(dir, "knight7-page.jpg").also { f ->
+                                ShareKit.newFile(ctx, "knight7-page").also { f ->
                                     f.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
                                 }
                             }.getOrNull()
                         }
-                        if (file != null) shareFile(ctx, file, "image/jpeg", "مشاركة الصفحة") else toast("تعذرت المشاركة")
+                        if (file != null) {
+                            shareFile(ctx, file, "image/jpeg", "مشاركة الصفحة", ShareKit.pageCaption(chapterNumber, page + 1, total))
+                        } else toast("تعذرت المشاركة")
+                    }
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("مشاركة كبطاقة بشعار السلسلة") },
+                leadingIcon = { Icon(Icons.Default.PhotoLibrary, null) },
+                onClick = {
+                    open = false
+                    withPage(page) { bitmap ->
+                        val file = withContext(Dispatchers.Default) {
+                            runCatching {
+                                val card = ShareKit.buildCard(bitmap, chapterNumber, page + 1, total)
+                                ShareKit.newFile(ctx, "knight7-card").also { f ->
+                                    f.outputStream().use { card.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                                    card.recycle()
+                                }
+                            }.getOrNull()
+                        }
+                        if (file != null) {
+                            shareFile(ctx, file, "image/jpeg", "مشاركة البطاقة", ShareKit.pageCaption(chapterNumber, page + 1, total))
+                        } else toast("تعذرت المشاركة")
                     }
                 },
             )
