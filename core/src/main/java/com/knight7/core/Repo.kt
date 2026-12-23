@@ -40,6 +40,7 @@ object Repo {
         number = getLong("number") ?: 0L,
         title = getString("title") ?: "",
         summary = getString("summary") ?: "",
+        authorNote = getString("authorNote") ?: "",
         pageCount = (getLong("pageCount") ?: 0L).toInt(),
         cover = getBlob("cover")?.toBytes(),
         published = getBoolean("published") ?: false,
