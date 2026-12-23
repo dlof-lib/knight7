@@ -13,7 +13,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.RemoveDone
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -22,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,28 +62,6 @@ fun ChapterMenu(c: Chapter, done: Boolean) {
             )
         }
     }
-}
-
-/** تأكيد قبل تنزيل كل الفصول. [missing] هي الفصول غير المنزّلة. */
-@Composable
-fun DownloadAllDialog(missing: List<Chapter>, onClose: () -> Unit) {
-    val ctx = LocalContext.current
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("تنزيل كل الفصول") },
-        text = {
-            Text(
-                if (missing.isEmpty()) "كل الفصول منزّلة على جهازك."
-                else "سيتم تنزيل ${missing.size} فصلاً (${missing.sumOf { it.pageCount }} صفحة). يُفضّل استخدام الواي فاي."
-            )
-        },
-        confirmButton = {
-            if (missing.isNotEmpty()) {
-                TextButton(onClick = { missing.forEach { Downloads.start(ctx, it.id) }; onClose() }) { Text("تنزيل") }
-            }
-        },
-        dismissButton = { TextButton(onClick = onClose) { Text(if (missing.isEmpty()) "حسناً" else "إلغاء") } },
-    )
 }
 
 /** بطاقة إحصاءات القراءة أعلى «مكتبتي». */
