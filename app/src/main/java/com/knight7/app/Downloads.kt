@@ -53,6 +53,7 @@ object Downloads {
             pageCount = j.getInt("pageCount"),
             cover = if (cover.isEmpty()) null else Base64.decode(cover, Base64.NO_WRAP),
             published = true,
+            authorNote = j.optString("authorNote"),
         )
     }
 
@@ -62,6 +63,7 @@ object Downloads {
             .put("number", ch.number)
             .put("title", ch.title)
             .put("summary", ch.summary)
+            .put("authorNote", ch.authorNote)
             .put("pageCount", ch.pageCount)
             .put("cover", ch.cover?.let { Base64.encodeToString(it, Base64.NO_WRAP) } ?: "")
         dir(c).mkdirs()
