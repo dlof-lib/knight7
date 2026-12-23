@@ -62,7 +62,7 @@ object Comics {
                 bytes.write(hex)
                 i += 3
             } else {
-                val end = i + Character.charCount(clean.codePointAt(i))
+                val end = i + java.lang.Character.charCount(clean.codePointAt(i))
                 bytes.write(clean.substring(i, end).toByteArray())
                 i = end
             }
