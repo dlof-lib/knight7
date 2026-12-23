@@ -38,8 +38,9 @@ object Prefs {
         sp(c).edit()
             .putInt("p_$chapterId", page)
             .putInt("f_$chapterId", maxOf(page, furthest(c, chapterId)))
-            .putString("last_chapter", chapterId)
             .apply()
+        // الملفات المستوردة لا تأخذ مكان «تابع القراءة» للفصول الرسمية
+        if (!isLocalBook(chapterId)) sp(c).edit().putString("last_chapter", chapterId).apply()
     }
 
     /** دفء الصفحة للقراءة الليلية من 0 إلى 0.35 */
@@ -80,6 +81,17 @@ object Prefs {
     /** سرعة التمرير التلقائي (dp في الثانية). */
     fun scrollSpeed(c: Context): Float = sp(c).getFloat("speed", 60f)
     fun setScrollSpeed(c: Context, v: Float) = sp(c).edit().putFloat("speed", v).apply()
+
+    /** تذكير الراحة بالدقائق (0 = متوقف). */
+    fun restMinutes(c: Context): Int = sp(c).getInt("rest", 0)
+    fun setRestMinutes(c: Context, v: Int) = sp(c).edit().putInt("rest", v).apply()
+
+    /** اتجاه الشاشة أثناء القراءة: 0 تلقائي، 1 طولي، 2 عرضي. */
+    fun orientation(c: Context): Int = sp(c).getInt("orientation", 0)
+    fun setOrientation(c: Context, v: Int) = sp(c).edit().putInt("orientation", v).apply()
+
+    fun dailyReminder(c: Context): Boolean = sp(c).getBoolean("daily", false)
+    fun setDailyReminder(c: Context, v: Boolean) = sp(c).edit().putBoolean("daily", v).apply()
 
     /** أعلى رقم فصل فتحه القارئ (لمنع حرق الشخصيات). */
     fun reached(c: Context): Long = sp(c).getLong("reached", 1L)
