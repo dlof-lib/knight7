@@ -69,6 +69,7 @@ fun NewChapterForm() {
     var number by rememberSaveable { mutableStateOf("") }
     var title by rememberSaveable { mutableStateOf("") }
     var summary by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
     var publish by rememberSaveable { mutableStateOf(true) }
     var picked by rememberSaveable { mutableStateOf(listOf<Uri>()) }
     var seenSeq by rememberSaveable { mutableIntStateOf(job.successSeq) }
@@ -78,7 +79,7 @@ fun NewChapterForm() {
     LaunchedEffect(job.successSeq) {
         if (job.successSeq > seenSeq) {
             seenSeq = job.successSeq
-            title = ""; summary = ""; picked = emptyList(); number = (maxNum + 1).toString()
+            title = ""; summary = ""; note = ""; picked = emptyList(); number = (maxNum + 1).toString()
         }
     }
 
@@ -125,6 +126,12 @@ fun NewChapterForm() {
         item {
             OutlinedTextField(
                 summary, { summary = it }, label = { Text("لمحة (اختياري)") }, minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        item {
+            OutlinedTextField(
+                note, { note = it }, label = { Text("ملاحظة المؤلف (تظهر بعد قراءة الفصل)") }, minLines = 3,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -179,7 +186,7 @@ fun NewChapterForm() {
             Button(
                 enabled = canSend,
                 onClick = {
-                    AdminRepo.uploadChapter(ctx, num!!, title.trim(), summary.trim(), picked, publish)
+                    AdminRepo.uploadChapter(ctx, num!!, title.trim(), summary.trim(), picked, publish, note.trim())
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (publish) "نشر الفصل" else "حفظ كمسودة") }
