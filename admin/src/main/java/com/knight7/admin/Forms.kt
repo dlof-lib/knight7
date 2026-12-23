@@ -85,6 +85,18 @@ fun NewChapterForm() {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         picked = (picked + uris).distinct()
     }
+    val file by FileImport.state.collectAsState()
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) FileImport.start(ctx, uri)
+    }
+    // الملف المفكوك يحل محل الصفحات المختارة، ويقترح اسمه عنواناً
+    LaunchedEffect(file.pages) {
+        if (file.pages.isNotEmpty()) {
+            picked = file.pages
+            if (title.isBlank()) title = file.name.substringBeforeLast('.')
+            FileImport.consume()
+        }
+    }
     val num = number.toLongOrNull()
     val duplicate = chapters.list.any { it.number == num }
     val cmyk by produceState(emptyList<String>(), picked) {
@@ -92,7 +104,7 @@ fun NewChapterForm() {
             picked.filter { Encoder.isCmyk(ctx, it) }.map { Encoder.displayName(ctx, it) }
         }
     }
-    val canSend = !job.busy && num != null && !duplicate && title.isNotBlank() && picked.isNotEmpty()
+    val canSend = !job.busy && !file.running && num != null && !duplicate && title.isNotBlank() && picked.isNotEmpty()
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
@@ -115,6 +127,9 @@ fun NewChapterForm() {
                 summary, { summary = it }, label = { Text("لمحة (اختياري)") }, minLines = 2,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+        item {
+            FileImportCard(file, enabled = !job.busy && !file.running) { filePicker.launch(arrayOf("*/*")) }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
