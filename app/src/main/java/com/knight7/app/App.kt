@@ -28,6 +28,10 @@ import androidx.work.WorkerParameters
 import com.knight7.core.Repo
 import com.knight7.core.formatRelease
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** فصل يُطلب فتحه مباشرة (من ضغطة على إشعار). 0 = لا شيء. */
+object Deeplink { val chapter = MutableStateFlow(0L) }
 
 class App : Application() {
     override fun onCreate() {
@@ -56,7 +60,9 @@ class NewChapterWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             if (seen < 0) {
                 Prefs.setLastSeen(ctx, meta.number) // أول تشغيل: نحدد الأساس فقط
             } else if (meta.number > seen) {
-                Notifier.show(ctx, 1001, "فصل جديد من الفارس 7", "الفصل ${meta.number}: ${meta.title}")
+                if (Prefs.notifyChapters(ctx)) {
+                    Notifier.show(ctx, 1001, "فصل جديد من الفارس 7", "الفصل ${meta.number}: ${meta.title}", meta.number)
+                }
                 Prefs.setLastSeen(ctx, meta.number)
             }
         }
@@ -64,6 +70,21 @@ class NewChapterWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         val wait = next.releaseAt - System.currentTimeMillis()
         if (wait <= 0) return Result.success()
         val key = "${next.number}|${next.releaseAt}"
+        // تنبيه قبل النزول بساعة (اختياري). الفحص الدوري ينفّذه إن وقع ضمن النافذة، والعمل المجدول أدناه يضمنه.
+        val hour = 60 * 60_000L
+        if (Prefs.preAlert(ctx)) {
+            if (wait in 1..(hour + 5 * 60_000L)) {
+                if (key != Prefs.preAnnounced(ctx) &&
+                    Notifier.show(ctx, 1003, "بعد ساعة تقريباً: الفصل ${next.number}", "استعد، الفصل الجديد على وشك النزول.")
+                ) Prefs.setPreAnnounced(ctx, key)
+            } else if (wait > hour) {
+                val pre = OneTimeWorkRequestBuilder<NewChapterWorker>()
+                    .setInitialDelay(wait - hour, TimeUnit.MILLISECONDS)
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .build()
+                WorkManager.getInstance(ctx).enqueueUniqueWork("pre_release", ExistingWorkPolicy.REPLACE, pre)
+            }
+        }
         if (next.announce && key != Prefs.announced(ctx)) {
             val shown = Notifier.show(
                 ctx, 1002, "إعلان: الفصل ${next.number} قادم",
@@ -83,6 +104,7 @@ class NewChapterWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
 
 object Notifier {
     private const val CHANNEL = "chapters"
+    const val EXTRA_CHAPTER = "open_chapter"
 
     fun ensureChannel(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
@@ -93,16 +115,17 @@ object Notifier {
 
     /** يعيد false إن لم يُسمح بالإشعارات. */
     @SuppressLint("MissingPermission")
-    fun show(c: Context, id: Int, title: String, text: String): Boolean {
+    fun show(c: Context, id: Int, title: String, text: String, chapterNumber: Long = 0L): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) return false
         ensureChannel(c)
         val pi = PendingIntent.getActivity(
-            c, 0,
+            c, id,
             Intent(c, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(EXTRA_CHAPTER, chapterNumber),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val n = NotificationCompat.Builder(c, CHANNEL)
