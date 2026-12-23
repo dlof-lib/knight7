@@ -140,7 +140,6 @@ private fun ChaptersTab(onOpen: (String) -> Unit, onLibrary: () -> Unit) {
     var oldestFirst by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var searching by rememberSaveable { mutableStateOf(false) }
-    var downloadAll by remember { mutableStateOf(false) }
     Prefs.readVersion // التصفية وشارة «جديد» تتبع التعليم اليدوي
 
     val published = st.list.filter { it.published }
@@ -177,9 +176,6 @@ private fun ChaptersTab(onOpen: (String) -> Unit, onLibrary: () -> Unit) {
         if (m != null && m > Prefs.lastSeen(ctx)) Prefs.setLastSeen(ctx, m)
     }
 
-    if (downloadAll) {
-        DownloadAllDialog(published.filter { it.id !in saved && it.id !in active }) { downloadAll = false }
-    }
     Column(Modifier.fillMaxSize()) {
     if (searching) {
         K7SearchBar(query, { query = it }, "رقم الفصل أو عنوانه", { searching = false; query = "" }, banner = true)
@@ -189,7 +185,6 @@ private fun ChaptersTab(onOpen: (String) -> Unit, onLibrary: () -> Unit) {
             subtitle = if (published.isEmpty()) "حرب الملوك" else "حرب الملوك · الفصول: ${published.size}",
         ) {
             K7TopAction(Icons.Default.Search, "بحث", { searching = true })
-            K7TopAction(Icons.Default.Download, "تنزيل كل الفصول", { downloadAll = true })
             K7TopAction(Icons.Default.SwapVert, "الأقدم أولاً", { oldestFirst = !oldestFirst }, active = oldestFirst)
         }
     }
@@ -362,6 +357,9 @@ private fun LibraryTab(onOpen: (String, Int) -> Unit) {
     K7TopBar("مكتبتي", logo = true, banner = true, subtitle = "التنزيلات: ${list.size} · العلامات: ${marks.size}")
     LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (published.isNotEmpty()) item { ReadingStats(published) }
+        if (published.isNotEmpty()) item { AchievementsRow(published, marks.size) }
+        item { StickerShelf() }
+        item { ImportShelf { onOpen(it, -1) } }
         if (list.isEmpty() && active.isEmpty() && marks.isEmpty()) item {
             Text(
                 "تظهر هنا الفصول المنزّلة والصفحات التي تحفظ لها علامة",
@@ -376,7 +374,11 @@ private fun LibraryTab(onOpen: (String, Int) -> Unit) {
             ) {
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Bookmark, null, tint = K7.Gold)
-                    Text("الفصل ${m.number} · صفحة ${m.page + 1}", Modifier.weight(1f).padding(12.dp))
+                    val book = if (isLocalBook(m.chapterId)) Imports.book(ctx, m.chapterId)?.title ?: "ملف" else null
+                    Text(
+                        "${book ?: "الفصل ${m.number}"} · صفحة ${m.page + 1}", Modifier.weight(1f).padding(12.dp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                     IconButton(onClick = { Prefs.toggleBookmark(ctx, m); marks = Prefs.bookmarks(ctx) }) {
                         Icon(Icons.Default.Delete, "حذف العلامة")
                     }
@@ -406,6 +408,7 @@ private fun SettingsTab() {
     var keepOn by remember { mutableStateOf(Prefs.keepOn(ctx)) }
     var tapZones by remember { mutableStateOf(Prefs.tapZones(ctx)) }
     var spoiler by remember { mutableStateOf(Prefs.spoilerGuard(ctx)) }
+    var daily by remember { mutableStateOf(Prefs.dailyReminder(ctx)) }
     var refresh by remember { mutableIntStateOf(0) }
     val mb = remember(refresh) { Downloads.size() / (1024 * 1024) }
 
@@ -421,6 +424,9 @@ private fun SettingsTab() {
         SettingSwitch("تقليب الصفحة بلمس الحافة", tapZones) { tapZones = it; Prefs.setTapZones(ctx, it) }
         SettingSwitch("إخفاء الشخصيات التي لم تصل إليها (منع الحرق)", spoiler) {
             spoiler = it; Prefs.setSpoilerGuard(ctx, it)
+        }
+        SettingSwitch("تذكير يومي بالقراءة (مساءً)", daily) {
+            daily = it; Prefs.setDailyReminder(ctx, it); ReadingReminder.schedule(ctx, it)
         }
         Text("شكل التحميل")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
