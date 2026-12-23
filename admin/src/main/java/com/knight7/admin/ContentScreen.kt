@@ -1,5 +1,7 @@
 package com.knight7.admin
 
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.knight7.core.K7Notice
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +55,14 @@ fun ContentTab() {
     var edit by remember { mutableStateOf<Chapter?>(null) }
     var delChapter by remember { mutableStateOf<Chapter?>(null) }
     var delWork by remember { mutableStateOf<Work?>(null) }
+    var preview by remember { mutableStateOf<Chapter?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    val shown = chapters.list.filter {
+        (filter == 0 || it.published == (filter == 1)) &&
+            (query.isBlank() || it.title.contains(query.trim(), true) || it.number.toString() == query.trim())
+    }
+    val numbers = chapters.list.map { it.number }
 
     LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
@@ -72,14 +82,19 @@ fun ContentTab() {
             }
         }
         item { Text("الفصول", style = MaterialTheme.typography.titleMedium, color = K7.Crimson) }
-        items(chapters.list, key = { "c" + it.id }) { c ->
+        item { ContentTools(query, { query = it }, filter, { filter = it }, numbers) }
+        if (shown.isEmpty() && chapters.list.isNotEmpty()) item { Text("لا توجد فصول مطابقة", color = K7.Muted) }
+        items(shown, key = { "c" + it.id }) { c ->
             Card(colors = CardDefaults.cardColors(containerColor = K7.Panel)) {
                 Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Thumb("c_" + c.id, c.cover, Modifier.size(48.dp, 64.dp).clip(MaterialTheme.shapes.small))
+                    Thumb(
+                        "c_" + c.id, c.cover,
+                        Modifier.size(48.dp, 64.dp).clip(MaterialTheme.shapes.small).clickable { preview = c },
+                    )
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text("الفصل ${c.number}: ${c.title}", maxLines = 2)
                         Text(
-                            "${c.pageCount} صفحة · " + if (c.published) "منشور" else "مسودة",
+                            "${c.pageCount} صفحة · " + (if (c.published) "منشور" else "مسودة") + " · اضغط الغلاف للمعاينة",
                             style = MaterialTheme.typography.labelSmall, color = K7.Muted
                         )
                     }
@@ -106,6 +121,7 @@ fun ContentTab() {
         }
     }
 
+    preview?.let { c -> ChapterPreview(c) { preview = null } }
     edit?.let { c ->
         EditDialog(c, chapters.list, onClose = { edit = null })
     }
