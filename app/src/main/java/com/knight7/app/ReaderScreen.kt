@@ -305,6 +305,25 @@ private fun ReaderContent(
         }
     }
 
+    // وقت القراءة الفعلي: كل 10 ثوانٍ والنافذة في المقدمة
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(10_000)
+            if (view.hasWindowFocus()) Prefs.addReadSeconds(ctx, 10)
+        }
+    }
+
+    // أزرار الصوت: الخفض = التالية، الرفع = السابقة (تعمل في الوضع الأفقي فقط)
+    DisposableEffect(Unit) {
+        ReaderKeys.handler = { forward ->
+            if (!vertical && !zoomed) {
+                val t = current + if (forward) 1 else -1
+                if (t in 0 until n) scope.launch { pager.animateScrollToPage(t) }
+            }
+        }
+        onDispose { ReaderKeys.handler = null }
+    }
+
     LaunchedEffect(vertical) {
         if (vertical) {
             lazy.scrollToItem(current)
@@ -316,7 +335,12 @@ private fun ReaderContent(
         } else {
             auto = false
             pager.scrollToPage(current)
+            var lastTick = current
             snapshotFlow { pager.currentPage }.collect { p ->
+                if (p != lastTick) {
+                    lastTick = p
+                    if (Prefs.haptic(ctx)) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                }
                 onPage(p)
                 zoomed = false
                 for (j in p + 1..minOf(p + 2, n - 1)) launch { runCatching { pageBytes(ctx, c.id, j) } }
@@ -418,7 +442,7 @@ private fun ReaderContent(
                         Icon(Icons.Default.GridView, "كل الصفحات", tint = Color.White)
                     }
                     Text("${current + 1} / $n", color = Color.White, modifier = Modifier.padding(horizontal = 12.dp))
-                    PageActions(c.id, current)
+                    PageActions(c.id, current, c.number, c.pageCount)
                     if (vertical) {
                         IconButton(onClick = { auto = !auto; if (auto) bars = false }) {
                             Icon(
