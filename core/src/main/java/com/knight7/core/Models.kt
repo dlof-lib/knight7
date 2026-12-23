@@ -8,6 +8,7 @@ data class Chapter(
     val pageCount: Int,
     val cover: ByteArray?,
     val published: Boolean,
+    val authorNote: String = "",
 )
 
 data class Work(
