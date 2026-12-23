@@ -108,6 +108,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.knight7.core.Chapter
 import com.knight7.core.Images
 import com.knight7.core.K7
+import com.knight7.core.ListState
 import com.knight7.core.Repo
 import com.knight7.core.pagePath
 import kotlinx.coroutines.CancellationException
@@ -259,9 +260,20 @@ private fun ReaderContent(
     val pager: PagerState = rememberPagerState(initialPage = current, pageCount = { n })
     val lazy: LazyListState = rememberLazyListState(initialFirstVisibleItemIndex = current)
 
+    val allChapters by remember { Repo.chapters() }.collectAsState(ListState())
+
+    var authorMode by remember { mutableStateOf(Prefs.authorMode(ctx)) }
+    var showNote by remember { mutableStateOf(false) }
+    // النسخة الحية أولاً: الملاحظة قد تُضاف أو تُعدَّل بعد تنزيل الفصل
+    val note = (allChapters.list.firstOrNull { it.id == c.id } ?: c).authorNote
+    val hasNote = authorMode && note.isNotBlank()
+
     fun onPage(p: Int) {
         current = p
+        val finished = !local && c.pageCount > 0 && p == n - 1
+        val wasRead = finished && Prefs.furthest(ctx, c.id) >= n - 1
         Prefs.saveProgress(ctx, c.id, p)
+        if (finished) Awards.chapterFinished(ctx, c, allChapters.list.filter { it.published }, wasRead)
     }
 
     fun jump(p: Int) {
@@ -324,6 +336,7 @@ private fun ReaderContent(
                 items(n) { i ->
                     PageImage(c.id, i, zoom = false, isCurrent = true, onTap = { tap(it) }, onZoom = {})
                 }
+                if (hasNote) item { NoteButton(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) { showNote = true } }
                 if (next != null) item {
                     Button(
                         onClick = { onOpen(next.id) },
@@ -352,6 +365,10 @@ private fun ReaderContent(
         if (warm > 0f) Box(Modifier.fillMaxSize().background(Color(0xFFFF8A00).copy(alpha = warm)))
         // طبقة التعتيم لا تستقبل اللمس
         if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
+
+        if (hasNote && !vertical && !bars && current == n - 1) {
+            NoteButton(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)) { showNote = true }
+        }
 
         AnimatedVisibility(visible = bars, modifier = Modifier.align(Alignment.TopCenter)) {
             K7TopBar(
@@ -399,6 +416,7 @@ private fun ReaderContent(
                         )
                     }
                 }
+                if (hasNote && current == n - 1) NoteButton { showNote = true }
                 val upcoming = release
                 if (!local && next == null && upcoming != null && upcoming.number > c.number && current == n - 1) {
                     val days = (upcoming.releaseAt - System.currentTimeMillis()).coerceAtLeast(0) / 86_400_000
@@ -431,6 +449,14 @@ private fun ReaderContent(
         PageGrid(c.id, n, current, onPick = { jump(it); showPages = false }, onClose = { showPages = false })
     }
     if (showCast) ChapterCast(c.number) { showCast = false }
+    if (showNote) {
+        AlertDialog(
+            onDismissRequest = { showNote = false },
+            title = { Text("ملاحظة المؤلف · الفصل ${c.number}") },
+            text = { Text(note, Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { showNote = false }) { Text("إغلاق") } },
+        )
+    }
     if (showSettings) {
         AlertDialog(
             onDismissRequest = { showSettings = false },
@@ -441,6 +467,7 @@ private fun ReaderContent(
                     Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Option("وضع المؤلف (ملاحظاته بعد الفصل)", authorMode) { authorMode = it; Prefs.setAuthorMode(ctx, it) }
                     Option("قراءة عمودية", vertical) { vertical = it; zoomed = false; Prefs.setVertical(ctx, it) }
                     Option("اتجاه المانجا (يمين ← يسار)", rtl) { rtl = it; Prefs.setRtl(ctx, it) }
                     Option("تقليب بلمس الحافة", tapZones) { tapZones = it; Prefs.setTapZones(ctx, it) }
@@ -487,6 +514,11 @@ private fun ReaderContent(
             }
         )
     }
+}
+
+@Composable
+private fun NoteButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Button(onClick, modifier) { Text("✍️ ملاحظة المؤلف") }
 }
 
 @Composable
