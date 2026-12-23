@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
@@ -97,6 +98,8 @@ fun CharactersTab(onOpen: (String) -> Unit) {
     }
 
     var searching by rememberSaveable { mutableStateOf(false) }
+    var codex by remember { mutableStateOf(false) }
+    if (codex) CodexDialog(null) { codex = false }
     Prefs.awardsVersion
     val found = Awards.found(ctx, st.list)
 
@@ -108,6 +111,7 @@ fun CharactersTab(onOpen: (String) -> Unit) {
                 "الشخصيات", logo = true, banner = true,
                 subtitle = if (st.list.isEmpty()) null else "العدد: ${st.list.size} · الأسرار المكتشفة: ${found.size}",
             ) {
+                K7TopAction(Icons.Default.Bolt, "موسوعة الجوي", { codex = true })
                 K7TopAction(Icons.Default.Search, "بحث", { searching = true })
             }
         }
