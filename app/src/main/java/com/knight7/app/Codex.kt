@@ -23,6 +23,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -152,11 +153,14 @@ fun CodexDialog(chapter: Long?, onClose: () -> Unit) {
     var page by rememberSaveable { mutableIntStateOf(0) }
     var kind by rememberSaveable { mutableStateOf("all") }
     var opened by remember { mutableStateOf(setOf<String>()) }
+    var q by remember { mutableStateOf("") }
 
     fun visible(first: Long) = !guard || first <= reached
 
     val entries = CODEX.filter {
-        (chapter == null || it.chapter == chapter) && (kind == "all" || it.kind == kind)
+        (chapter == null || it.chapter == chapter) && (kind == "all" || it.kind == kind) &&
+            // البحث لا يلمس إلا المصطلحات المفتوحة، فلا يكشف مقفلاً
+            (q.isBlank() || (visible(it.chapter) && (it.title.contains(q.trim(), true) || it.text.contains(q.trim(), true))))
     }
     val unlockedCount = CODEX.count { visible(it.chapter) }
 
@@ -179,6 +183,11 @@ fun CodexDialog(chapter: Long?, onClose: () -> Unit) {
                 }
                 if (page == 0 || chapter != null) {
                     if (chapter == null) {
+                        OutlinedTextField(
+                            value = q, onValueChange = { q = it }, singleLine = true,
+                            label = { Text("بحث في الموسوعة") },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                        )
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
