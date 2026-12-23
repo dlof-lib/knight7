@@ -103,6 +103,14 @@ object Prefs {
     fun focus(c: Context): Boolean = sp(c).getBoolean("focus", false)
     fun setFocus(c: Context, v: Boolean) = sp(c).edit().putBoolean("focus", v).apply()
 
+    /** دخول وضع التركيز تلقائياً في لوحات القتال المحددة. */
+    fun autoFocus(c: Context): Boolean = sp(c).getBoolean("auto_focus", true)
+    fun setAutoFocus(c: Context, v: Boolean) = sp(c).edit().putBoolean("auto_focus", v).apply()
+
+    /** الأدوات المخفية: تُفتح بسر في الإعدادات وتبقى مفتوحة. */
+    fun toolsUnlocked(c: Context): Boolean = sp(c).getBoolean("tools", false)
+    fun setToolsUnlocked(c: Context, v: Boolean) = sp(c).edit().putBoolean("tools", v).apply()
+
     fun background(c: Context): Int = sp(c).getInt("bg", 0)
     fun setBackground(c: Context, v: Int) = sp(c).edit().putInt("bg", v).apply()
 
