@@ -44,7 +44,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.knight7.core.CHARACTER_ROLES
 import com.knight7.core.Chapter
+import com.knight7.core.Character
 import com.knight7.core.Images
 import com.knight7.core.K7
 import com.knight7.core.K7Notice
@@ -71,7 +73,7 @@ fun ContentTools(
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("الكل", "المنشور", "المسودات").forEachIndexed { i, label ->
+            listOf("الكل", "المنشور", "المسودات", "بلا ملاحظة").forEachIndexed { i, label ->
                 FilterChip(selected = filter == i, onClick = { onFilter(i) }, label = { Text(label) })
             }
         }
@@ -83,6 +85,25 @@ fun ContentTools(
                 if (repeated.isNotEmpty()) add("أرقام مكررة: ${repeated.joinToString("، ")}")
             }.joinToString("\n")
             K7Notice(Icons.Default.Warning, "راجع ترقيم الفصول", text)
+        }
+    }
+}
+
+/** جاهزية «أسرار العالم»: عدد الملفات لكل فئة، وتنبيه للشخصيات بلا فصول. */
+@Composable
+fun SecretsSummary(characters: List<Character>) {
+    if (characters.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val counts = CHARACTER_ROLES.mapNotNull { (key, label) ->
+            characters.count { it.role == key }.takeIf { it > 0 }?.let { "$label: $it" }
+        }.joinToString(" · ")
+        Text("أسرار العالم: ${characters.size} ($counts)", color = K7.Gold)
+        val unlinked = characters.filter { it.chapters.isEmpty() }
+        if (unlinked.isNotEmpty()) {
+            K7Notice(
+                Icons.Default.Warning, "أسرار متاحة من البداية",
+                "لم تُربط بأي فصل: ${unlinked.joinToString("، ") { it.name }}",
+            )
         }
     }
 }
