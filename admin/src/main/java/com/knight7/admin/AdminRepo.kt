@@ -232,6 +232,7 @@ object AdminRepo {
 
     fun uploadChapter(
         ctx: Context, number: Long, title: String, summary: String, uris: List<Uri>, publish: Boolean,
+        authorNote: String = "",
     ) {
         val c = ctx.applicationContext
         val ref = Repo.db.collection("chapters").document()
@@ -243,6 +244,7 @@ object AdminRepo {
                     "number" to number,
                     "title" to title,
                     "summary" to summary,
+                    "authorNote" to authorNote,
                     "pageCount" to uris.size,
                     "cover" to Blob.fromBytes(cover),
                     "published" to false,
@@ -263,10 +265,12 @@ object AdminRepo {
         }
     }
 
-    fun editChapter(ch: Chapter, number: Long, title: String, summary: String) =
+    fun editChapter(ch: Chapter, number: Long, title: String, summary: String, authorNote: String) =
         run("جاري الحفظ…", "تم حفظ التعديلات ✓") {
             Repo.db.collection("chapters").document(ch.id)
-                .update(mapOf("number" to number, "title" to title, "summary" to summary)).await()
+                .update(
+                    mapOf("number" to number, "title" to title, "summary" to summary, "authorNote" to authorNote)
+                ).await()
             refreshLatest()
         }
 
