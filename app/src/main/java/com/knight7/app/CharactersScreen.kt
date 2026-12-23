@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +97,8 @@ fun CharactersTab(onOpen: (String) -> Unit) {
     }
 
     var searching by rememberSaveable { mutableStateOf(false) }
+    Prefs.awardsVersion
+    val found = Awards.found(ctx, st.list)
 
     Column(Modifier.fillMaxSize()) {
         if (searching) {
@@ -103,7 +106,7 @@ fun CharactersTab(onOpen: (String) -> Unit) {
         } else {
             K7TopBar(
                 "الشخصيات", logo = true, banner = true,
-                subtitle = if (st.list.isEmpty()) null else "العدد: ${st.list.size}",
+                subtitle = if (st.list.isEmpty()) null else "العدد: ${st.list.size} · الأسرار المكتشفة: ${found.size}",
             ) {
                 K7TopAction(Icons.Default.Search, "بحث", { searching = true })
             }
@@ -130,7 +133,7 @@ fun CharactersTab(onOpen: (String) -> Unit) {
             ) {
                 items(list, key = { it.id }) { c ->
                     val hidden = locked(c, reached, guard)
-                    CharacterCard(c, hidden) { if (!hidden) selected = c }
+                    CharacterCard(c, hidden, secret = c.id !in found) { if (!hidden) selected = c }
                 }
             }
         }
@@ -139,7 +142,7 @@ fun CharactersTab(onOpen: (String) -> Unit) {
     selected?.let { c ->
         val published = chapters.list.filter { it.published }
         CharacterDialog(
-            c,
+            c, all = st.list,
             chapterNumbers = c.chapters.filter { n -> !guard || n <= reached },
             onChapter = { n ->
                 published.firstOrNull { it.number == n }?.let { selected = null; onOpen(it.id) }
@@ -150,7 +153,7 @@ fun CharactersTab(onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun CharacterCard(c: Character, hidden: Boolean, onClick: () -> Unit) {
+private fun CharacterCard(c: Character, hidden: Boolean, secret: Boolean = false, onClick: () -> Unit) {
     Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = K7.Panel)) {
         if (hidden) {
             Column(
@@ -166,7 +169,7 @@ private fun CharacterCard(c: Character, hidden: Boolean, onClick: () -> Unit) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Text(
-                if (hidden) "تظهر في الفصل ${c.firstChapter}" else c.nickname,
+                if (hidden) "تظهر في الفصل ${c.firstChapter}" else if (secret) "✦ سر لم يُكتشف" else c.nickname,
                 style = MaterialTheme.typography.labelSmall, color = K7.Gold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
@@ -209,14 +212,17 @@ fun ChapterCast(number: Long, onClose: () -> Unit) {
         }
     }
     selected?.let { c ->
-        CharacterDialog(c, chapterNumbers = emptyList(), onChapter = {}, onClose = { selected = null })
+        CharacterDialog(c, all = st.list, chapterNumbers = emptyList(), onChapter = {}, onClose = { selected = null })
     }
 }
 
 @Composable
 private fun CharacterDialog(
-    c: Character, chapterNumbers: List<Long>, onChapter: (Long) -> Unit, onClose: () -> Unit,
+    c: Character, all: List<Character>, chapterNumbers: List<Long>,
+    onChapter: (Long) -> Unit, onClose: () -> Unit,
 ) {
+    val ctx = LocalContext.current
+    LaunchedEffect(c.id) { Awards.discover(ctx, c, all) }
     var retry by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf<Problem?>(null) }
     val img by produceState<ImageBitmap?>(null, c.id, retry) {
