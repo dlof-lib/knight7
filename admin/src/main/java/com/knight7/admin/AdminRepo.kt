@@ -23,6 +23,8 @@ import java.util.Date
 import com.knight7.core.Repo
 import com.knight7.core.Work
 import com.knight7.core.pagePath
+import com.knight7.core.wingPath
+import com.knight7.core.WING_PAGES
 import com.knight7.core.workPath
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -232,7 +234,7 @@ object AdminRepo {
 
     fun uploadChapter(
         ctx: Context, number: Long, title: String, summary: String, uris: List<Uri>, publish: Boolean,
-        authorNote: String = "",
+        authorNote: String = "", volume: Int = 1,
     ) {
         val c = ctx.applicationContext
         val ref = Repo.db.collection("chapters").document()
@@ -245,6 +247,7 @@ object AdminRepo {
                     "title" to title,
                     "summary" to summary,
                     "authorNote" to authorNote,
+                    "volume" to volume,
                     "pageCount" to uris.size,
                     "cover" to Blob.fromBytes(cover),
                     "published" to false,
@@ -265,14 +268,36 @@ object AdminRepo {
         }
     }
 
-    fun editChapter(ch: Chapter, number: Long, title: String, summary: String, authorNote: String) =
+    fun editChapter(ch: Chapter, number: Long, title: String, summary: String, authorNote: String, volume: Int = ch.volume) =
         run("جاري الحفظ…", "تم حفظ التعديلات ✓") {
             Repo.db.collection("chapters").document(ch.id)
                 .update(
-                    mapOf("number" to number, "title" to title, "summary" to summary, "authorNote" to authorNote)
+                    mapOf("number" to number, "title" to title, "summary" to summary, "authorNote" to authorNote, "volume" to volume)
                 ).await()
             refreshLatest()
         }
+
+    /** رفع جناح الفصل: 3 صفحات بالضبط. يُحدَّث العدد بعد اكتمال الرفع حتى لا يرى القراء جناحاً ناقصاً. */
+    fun uploadWing(ctx: Context, ch: Chapter, uris: List<Uri>, title: String = "") {
+        require(uris.size == WING_PAGES) { "الجناح $WING_PAGES صفحات بالضبط" }
+        val c = ctx.applicationContext
+        run("جاري رفع الجناح…", "تم رفع جناح الفصل ${ch.number} ✓") {
+            val ref = Repo.db.collection("chapters").document(ch.id)
+            ref.update("wingCount", 0).await()
+            uris.forEachIndexed { i, u ->
+                progress("رفع صفحة الجناح ${i + 1} من ${uris.size}…", i.toFloat() / uris.size)
+                val bytes = withContext(Dispatchers.Default) { Encoder.page(c, u) }
+                Repo.db.document(wingPath(ch.id, i))
+                    .set(mapOf("index" to i, "data" to Blob.fromBytes(bytes))).await()
+            }
+            ref.update(mapOf("wingCount" to uris.size, "wingTitle" to title)).await()
+        }
+    }
+
+    fun removeWing(ch: Chapter) = run("جاري حذف الجناح…", "حُذف جناح الفصل ${ch.number}") {
+        Repo.db.collection("chapters").document(ch.id).update(mapOf("wingCount" to 0, "wingTitle" to "")).await()
+        for (i in 0 until WING_PAGES) Repo.db.document(wingPath(ch.id, i)).delete().await()
+    }
 
     fun setPublished(ch: Chapter, published: Boolean) =
         run("جاري التحديث…", if (published) "تم النشر ✓" else "أُخفي الفصل عن القراء") {
@@ -299,6 +324,7 @@ object AdminRepo {
             progress("حذف الصفحات…", i.toFloat() / ch.pageCount)
             Repo.db.document(pagePath(ch.id, i)).delete().await()
         }
+        for (i in 0 until WING_PAGES) Repo.db.document(wingPath(ch.id, i)).delete().await()
         ref.delete().await()
         refreshLatest()
     }
