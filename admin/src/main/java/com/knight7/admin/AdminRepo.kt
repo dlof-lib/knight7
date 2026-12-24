@@ -14,6 +14,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
 import com.knight7.core.Chapter
 import com.knight7.core.Character
+import com.knight7.core.avatarPath
 import com.knight7.core.characterPath
 import com.knight7.core.nextMonthly
 import kotlinx.coroutines.CancellationException
@@ -352,6 +353,18 @@ object AdminRepo {
     fun deleteWork(w: Work) = run("جاري حذف العمل…", "تم حذف العمل") {
         Repo.db.document(workPath(w.id)).delete().await()
         Repo.db.collection("works").document(w.id).delete().await()
+    }
+
+    fun saveAvatar(ctx: Context, key: String, uri: Uri) {
+        val c = ctx.applicationContext
+        run("جاري رفع الصورة…", "تم تحديث صورة الحساب ✓") {
+            val bytes = withContext(Dispatchers.Default) { Encoder.avatar(c, uri) }
+            Repo.db.document(avatarPath(key)).set(mapOf("data" to Blob.fromBytes(bytes))).await()
+        }
+    }
+
+    fun deleteAvatar(key: String) = run("جاري حذف الصورة…", "حُذفت صورة الحساب") {
+        Repo.db.document(avatarPath(key)).delete().await()
     }
 
     fun saveCharacter(ctx: Context, id: String?, fields: Map<String, Any>, image: Uri?) {
