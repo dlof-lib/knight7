@@ -47,7 +47,7 @@ import com.knight7.core.K7TopBar
 /** النطاقات المسموح بتصفحها داخل التطبيق. أي نطاق آخر يُفتح في المتصفح الخارجي. */
 private val ALLOWED_HOSTS = listOf(
     "instagram.com", "cdninstagram.com", "facebook.com", "fbcdn.net",
-    "x.com", "twitter.com", "twimg.com", "t.co",
+    "x.com", "twitter.com", "twimg.com", "t.co", "t.me",
     "youtube.com", "youtu.be", "ytimg.com", "googlevideo.com",
     "google.com", "gstatic.com", "googleapis.com",
 )
