@@ -28,4 +28,6 @@ dependencies {
     implementation("com.google.firebase:firebase-auth")
     implementation("androidx.navigation:navigation-compose:2.8.3")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // أيقونات المنصات (Simple Icons)
+    implementation("br.com.devsrsouza.compose.icons:simple-icons:1.1.1")
 }
