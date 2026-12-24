@@ -110,6 +110,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.knight7.core.Chapter
+import androidx.compose.material.icons.filled.Folder
 import com.knight7.core.Images
 import com.knight7.core.K7
 import com.knight7.core.ListState
@@ -240,6 +241,7 @@ private fun ReaderContent(
     var showPages by remember { mutableStateOf(false) }
     var showCast by remember { mutableStateOf(false) }
     var showTerms by remember { mutableStateOf(false) }
+    var showWing by remember { mutableStateOf(false) }
     var focus by remember { mutableStateOf(Prefs.focus(ctx)) }
     var autoFocus by remember { mutableStateOf(Prefs.autoFocus(ctx)) }
     val inScene = !local && FocusScenes.has(c.number, current)
@@ -425,6 +427,10 @@ private fun ReaderContent(
                     { Prefs.toggleBookmark(ctx, Bookmark(c.id, c.number, current)); marks = Prefs.bookmarks(ctx) },
                     active = marked,
                 )
+                if (!local && c.wingCount > 0) K7TopAction(
+                    Icons.Default.Folder, "جناح الفصل", { showWing = true },
+                    active = current >= n - 1,
+                )
                 if (!local) K7TopAction(Icons.Default.Bolt, "مصطلحات الفصل", { showTerms = true })
                 if (!local) K7TopAction(Icons.Default.Groups, "شخصيات الفصل", { showCast = true })
                 K7TopAction(Icons.Default.Tune, "خيارات القراءة", { showSettings = true })
@@ -496,6 +502,18 @@ private fun ReaderContent(
     }
     if (showCast) ChapterCast(c.number) { showCast = false }
     if (showTerms) CodexDialog(c.number) { showTerms = false }
+    var wingPrompt by remember { mutableStateOf(false) }
+    LaunchedEffect(current, c.wingCount) {
+        if (!local && c.wingCount > 0 && current >= n - 1 && !Prefs.wingPrompted(ctx, c.id)) {
+            Prefs.markWingPrompted(ctx, c.id)
+            wingPrompt = true
+        }
+    }
+    if (wingPrompt) WingUnlockDialog(c, onOpen = { wingPrompt = false; showWing = true }, onClose = { wingPrompt = false })
+    if (showWing) {
+        val open = current >= n - 1 || Prefs.furthest(ctx, c.id) >= n - 1
+        WingDialog(c, open, pagesLeft = (n - 1 - current).coerceAtLeast(0)) { showWing = false }
+    }
     if (showNote) {
         AlertDialog(
             onDismissRequest = { showNote = false },
