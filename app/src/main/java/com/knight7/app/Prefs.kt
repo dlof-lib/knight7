@@ -134,6 +134,21 @@ object Prefs {
     fun addReadSeconds(c: Context, s: Int) = sp(c).edit().putLong("read_seconds", readSeconds(c) + s).apply()
 
     /** هدف القراءة الأسبوعي بعدد الأيام (3 أو 5 أو 7). */
+    /** الأجنحة التي فتحها القارئ، وما سُئل عنه عند آخر صفحة. */
+    fun wingOpened(c: Context, chapterId: String): Boolean =
+        sp(c).getStringSet("wings_opened", emptySet())!!.contains(chapterId)
+    fun markWingOpened(c: Context, chapterId: String) {
+        val s = sp(c).getStringSet("wings_opened", emptySet())!!.toMutableSet().apply { add(chapterId) }
+        sp(c).edit().putStringSet("wings_opened", s).apply()
+        readVersion++
+    }
+    fun wingPrompted(c: Context, chapterId: String): Boolean =
+        sp(c).getStringSet("wings_prompted", emptySet())!!.contains(chapterId)
+    fun markWingPrompted(c: Context, chapterId: String) {
+        val s = sp(c).getStringSet("wings_prompted", emptySet())!!.toMutableSet().apply { add(chapterId) }
+        sp(c).edit().putStringSet("wings_prompted", s).apply()
+    }
+
     fun weeklyGoal(c: Context): Int = sp(c).getInt("weekly_goal", 5)
     fun setWeeklyGoal(c: Context, v: Int) = sp(c).edit().putInt("weekly_goal", v).apply()
 
