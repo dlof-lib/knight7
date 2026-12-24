@@ -70,11 +70,14 @@ fun NewChapterForm() {
     var title by rememberSaveable { mutableStateOf("") }
     var summary by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
+    var volume by rememberSaveable { mutableStateOf("") }
     var publish by rememberSaveable { mutableStateOf(true) }
     var picked by rememberSaveable { mutableStateOf(listOf<Uri>()) }
     var seenSeq by rememberSaveable { mutableIntStateOf(job.successSeq) }
 
     val maxNum = chapters.list.maxOfOrNull { it.number } ?: 0L
+    val lastVolume = chapters.list.maxByOrNull { it.number }?.volume ?: 1
+    LaunchedEffect(lastVolume, chapters.loaded) { if (volume.isBlank() && chapters.loaded) volume = lastVolume.toString() }
     LaunchedEffect(maxNum) { if (number.isBlank() && chapters.loaded) number = (maxNum + 1).toString() }
     LaunchedEffect(job.successSeq) {
         if (job.successSeq > seenSeq) {
@@ -114,6 +117,14 @@ fun NewChapterForm() {
                 singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 isError = duplicate,
                 supportingText = { if (duplicate) Text("يوجد فصل بهذا الرقم") },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        item {
+            OutlinedTextField(
+                volume, { volume = it.filter { ch -> ch.isDigit() }.take(3) }, label = { Text("المجلد (الجزء)") },
+                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                supportingText = { Text("مثال: 1 للمجلد الأول") },
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -186,7 +197,7 @@ fun NewChapterForm() {
             Button(
                 enabled = canSend,
                 onClick = {
-                    AdminRepo.uploadChapter(ctx, num!!, title.trim(), summary.trim(), picked, publish, note.trim())
+                    AdminRepo.uploadChapter(ctx, num!!, title.trim(), summary.trim(), picked, publish, note.trim(), volume.toIntOrNull()?.coerceAtLeast(1) ?: 1)
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (publish) "نشر الفصل" else "حفظ كمسودة") }
