@@ -98,6 +98,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.ui.draw.rotate
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -105,6 +108,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.knight7.core.Chapter
+import androidx.compose.material.icons.filled.Folder
 import com.knight7.core.EmptyState
 import com.knight7.core.K7
 import com.knight7.core.ListState
@@ -165,6 +169,7 @@ private fun ChaptersTab(onOpen: (String) -> Unit, onLibrary: () -> Unit) {
     var oldestFirst by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var searching by rememberSaveable { mutableStateOf(false) }
+    var collapsed by rememberSaveable { mutableStateOf("") } // أرقام المجلدات المطوية، مفصولة بفواصل
     Prefs.readVersion // التصفية وشارة «جديد» تتبع التعليم اليدوي
 
     val published = st.list.filter { it.published }
@@ -238,7 +243,23 @@ private fun ChaptersTab(onOpen: (String) -> Unit, onLibrary: () -> Unit) {
                     }
                 }
             }
-            items(shown, key = { it.id }) { c ->
+            // المجلدات: الأحدث أولاً (أو الأقدم أولاً مع زر الترتيب). عند البحث تُعرض الفصول مسطّحة.
+            val groups = shown.groupBy { it.volume }.toSortedMap(if (oldestFirst) compareBy<Int> { it } else compareByDescending<Int> { it })
+            val grouped = query.isBlank()
+            val folded = collapsed.split(',').mapNotNull { it.toIntOrNull() }.toSet()
+            val rows = groups.flatMap { (v, list) ->
+                if (!grouped) list.map { VolumeRow.Item(it) }
+                else listOf<VolumeRow>(VolumeRow.Header(v, list)) + (if (v in folded) emptyList() else list.map { VolumeRow.Item(it) })
+            }
+            items(rows, key = { if (it is VolumeRow.Item) it.c.id else "v${(it as VolumeRow.Header).v}" }) { row ->
+                if (row is VolumeRow.Header) {
+                    VolumeHeader(row.v, row.list, row.v in folded) {
+                        val set = if (row.v in folded) folded - row.v else folded + row.v
+                        collapsed = set.joinToString(",")
+                    }
+                    return@items
+                }
+                val c = (row as VolumeRow.Item).c
                 val why = failed[c.id].takeIf { c.id !in saved && c.id !in active }
                 ChapterCard(
                     c, onOpen, isNew = c.id == latest?.id && Prefs.furthest(ctx, c.id) < 0,
@@ -347,7 +368,24 @@ private fun ChapterCard(
                         overflow = TextOverflow.Ellipsis, color = K7.Muted
                     )
                 }
-                Text("${c.pageCount} صفحة", style = MaterialTheme.typography.labelSmall, color = K7.Muted)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${c.pageCount} صفحة", style = MaterialTheme.typography.labelSmall, color = K7.Muted)
+                    if (c.wingCount > 0) {
+                        Row(
+                            Modifier.padding(start = 8.dp).clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, K7.Gold, RoundedCornerShape(10.dp))
+                                .background(K7.Gold.copy(alpha = 0.12f))
+                                .padding(horizontal = 7.dp, vertical = 1.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.Folder, null, Modifier.size(12.dp), tint = K7.Gold)
+                            Text(
+                                " " + c.wingTitle.ifBlank { "جناح" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall, color = K7.Gold,
+                            )
+                        }
+                    }
+                }
                 if (warning != null) {
                     Text(warning, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                 }
@@ -504,9 +542,17 @@ private fun SettingsTab() {
 private class AuthorLink(
     val name: String, val handle: String, val url: String, val icon: ImageVector,
     val caption: String, val background: Brush, val badge: Shape,
+    /** يُفتح خارج التطبيق (تطبيق تيليغرام) بدل المتصفح المدمج. */
+    val external: Boolean = false,
 )
 
 private val AUTHOR_LINKS = listOf(
+    AuthorLink(
+        "Telegram", "@COMICKNIGHT7", "https://t.me/COMICKNIGHT7", Icons.Default.Send,
+        "القناة الرسمية: الفصول والإعلانات",
+        Brush.linearGradient(listOf(Color(0xFF2AABEE), Color(0xFF1B6CA8))),
+        CircleShape, external = true,
+    ),
     AuthorLink(
         "Instagram", "@ab.oxo.pro", "https://www.instagram.com/ab.oxo.pro", Icons.Default.PhotoCamera,
         "الرسومات والكواليس",
@@ -589,7 +635,14 @@ private fun AuthorRow(link: AuthorLink, visited: Boolean, onOpened: () -> Unit) 
                     Toast.makeText(ctx, "نُسخ رابط ${link.name}", Toast.LENGTH_SHORT).show()
                 },
                 // يُفتح داخل التطبيق (متصفح مدمج)، ويمكن الانتقال للمتصفح من الشريط العلوي
-                onClick = { web = true; onOpened() },
+                onClick = {
+                    onOpened()
+                    if (link.external) {
+                        try { uri.openUri(link.url) } catch (e: Exception) {
+                            Toast.makeText(ctx, "تعذر فتح الرابط", Toast.LENGTH_SHORT).show()
+                        }
+                    } else web = true
+                },
             )
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -616,5 +669,92 @@ private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+
+private sealed class VolumeRow {
+    class Header(val v: Int, val list: List<Chapter>) : VolumeRow()
+    class Item(val c: Chapter) : VolumeRow()
+}
+
+/** عناوين اختيارية للمجلدات؛ عدّلها كما تشاء. */
+object VolumeTitles {
+    val titles: Map<Int, String> = mapOf(1 to "حرب الملوك")
+}
+
+/** رأس مجلد: أغلفة متراصة، رقم كبير، عنوان، شريط تقدم، وسام عند الإكمال. */
+@Composable
+private fun VolumeHeader(volume: Int, chapters: List<Chapter>, folded: Boolean, onToggle: () -> Unit) {
+    val ctx = LocalContext.current
+    Prefs.readVersion
+    val done = chapters.count { it.pageCount > 0 && Prefs.furthest(ctx, it.id) + 1 >= it.pageCount }
+    val complete = done == chapters.size && chapters.isNotEmpty()
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        if (chapters.isEmpty()) 0f else done.toFloat() / chapters.size, label = "vol"
+    )
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (folded) 0f else 90f, label = "turn")
+    val covers = chapters.sortedBy { it.number }.take(3)
+    Card(
+        onClick = onToggle,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (complete) K7.Gold else K7.Crimson.copy(alpha = 0.5f)),
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .background(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        listOf(K7.Crimson.copy(alpha = 0.35f), K7.PanelHigh, K7.Panel)
+                    )
+                )
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // أغلفة متراصة كأنها كتب على رف
+            Box(Modifier.size(78.dp, 96.dp)) {
+                covers.forEachIndexed { i, c ->
+                    Thumb(
+                        "c_" + c.id, c.cover,
+                        Modifier.size(54.dp, 76.dp)
+                            .align(Alignment.CenterStart)
+                            .padding(start = (i * 12).dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, K7.Ink, RoundedCornerShape(8.dp))
+                    )
+                }
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("المجلد", style = MaterialTheme.typography.labelMedium, color = K7.Muted)
+                    Text(
+                        " $volume", color = K7.Gold, fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                    if (complete) {
+                        Text(
+                            "  مكتمل ✓", color = K7.Ink, style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(K7.Gold)
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                VolumeTitles.titles[volume]?.let {
+                    Text(it, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                LinearProgressIndicator(
+                    progress = { progress }, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                    color = K7.Gold, trackColor = K7.Panel,
+                )
+                Text(
+                    "${chapters.size} فصل · مقروء $done من ${chapters.size}",
+                    style = MaterialTheme.typography.labelSmall, color = K7.Muted
+                )
+            }
+            Icon(
+                Icons.Default.KeyboardArrowLeft, if (folded) "فتح" else "طي",
+                Modifier.size(28.dp).rotate(-turn), tint = K7.Gold,
+            )
+        }
     }
 }
