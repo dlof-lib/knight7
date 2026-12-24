@@ -9,6 +9,12 @@ data class Chapter(
     val cover: ByteArray?,
     val published: Boolean,
     val authorNote: String = "",
+    /** عدد صفحات «الجناح» الإضافية (0 = لا جناح، والمقصود 3). */
+    val wingCount: Int = 0,
+    /** عنوان الجناح (اختياري)، مثل «ماضي عمر». */
+    val wingTitle: String = "",
+    /** رقم المجلد (الجزء) الذي ينتمي إليه الفصل: المجلد 1، المجلد 2… */
+    val volume: Int = 1,
 )
 
 data class Work(
