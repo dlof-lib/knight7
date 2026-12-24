@@ -196,7 +196,7 @@ private fun Panel(u: FirebaseUser) {
             )
         }
         ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp, containerColor = K7.Panel) {
-            listOf("المحتوى", "فصل", "عمل", "الشخصيات", "الإعلان").forEachIndexed { i, label ->
+            listOf("المحتوى", "فصل", "عمل", "الشخصيات", "الإعلان", "الحسابات").forEachIndexed { i, label ->
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label) })
             }
         }
@@ -209,7 +209,8 @@ private fun Panel(u: FirebaseUser) {
                 1 -> NewChapterForm()
                 2 -> NewWorkForm()
                 3 -> CharactersAdmin()
-                else -> ScheduleTab()
+                4 -> ScheduleTab()
+                else -> AuthorAvatarsTab()
             }
         }
     }
