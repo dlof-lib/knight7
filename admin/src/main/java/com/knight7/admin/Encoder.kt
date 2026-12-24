@@ -92,6 +92,15 @@ object Encoder {
 
     fun banner(context: Context, uri: Uri): ByteArray = fit(load(context, uri, 900), 250_000)
 
+    /** صورة حساب: قص مربع من المنتصف ثم 512 بكسل على الأكثر. */
+    fun avatar(context: Context, uri: Uri): ByteArray {
+        val src = load(context, uri, 1024)
+        val side = minOf(src.width, src.height)
+        var square = Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
+        if (side > 512) square = Bitmap.createScaledBitmap(square, 512, 512, true)
+        return fit(square, 120_000)
+    }
+
     /** ملفات JPEG بنظام CMYK (للطباعة) تظهر بألوان خاطئة على كثير من الأجهزة. */
     fun isCmyk(context: Context, uri: Uri): Boolean = runCatching {
         context.contentResolver.openInputStream(uri)!!.use { stream ->
