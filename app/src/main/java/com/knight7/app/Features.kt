@@ -87,6 +87,11 @@ fun ReadingStats(chapters: List<Chapter>) {
             Stat("أيام متتالية", "$streak", Modifier.weight(1f))
             Stat("وقت القراءة", time, Modifier.weight(1f))
         }
+        val wings = chapters.filter { it.wingCount > 0 }
+        if (wings.isNotEmpty()) {
+            val opened = wings.count { Prefs.wingOpened(ctx, it.id) }
+            Stat("📁 الأجنحة المفتوحة", "$opened/${wings.size}", Modifier.fillMaxWidth())
+        }
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = K7.PanelHigh)) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
