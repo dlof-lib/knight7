@@ -49,8 +49,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import com.knight7.core.accountAvatars
+import com.knight7.core.rememberThumb
 import com.knight7.core.K7
 import compose.icons.SimpleIcons
 import compose.icons.simpleicons.Instagram
@@ -69,7 +74,11 @@ private class AuthorLink(
     val featured: Boolean = false,
     /** يُفتح خارج التطبيق (تطبيق تيليغرام) بدل المتصفح المدمج. */
     val external: Boolean = false,
-)
+    /** ألوان الإطار حول الصورة الشخصية على الخلفية الداكنة. */
+    val ring: List<Color> = colors,
+) {
+    val key: String get() = name.lowercase()
+}
 
 private val AUTHOR_LINKS = listOf(
     AuthorLink(
@@ -87,6 +96,7 @@ private val AUTHOR_LINKS = listOf(
         "X", "@aboo_2007", "https://x.com/aboo_2007", null,
         "الأخبار أولاً بأول", "تابع الأخبار",
         listOf(Color(0xFF2B2F33), Color.Black), Color.Black, Pattern.Slashes,
+        ring = listOf(Color.White, Color(0xFF8B949E)),
     ),
     AuthorLink(
         "YouTube", "@2AN0", "https://www.youtube.com/@2AN0", SimpleIcons.Youtube,
@@ -127,9 +137,12 @@ fun AuthorLinks() {
         Unit
     }
 
+    val uploaded by remember { accountAvatars() }.collectAsState(emptyMap())
+    val photos = AUTHOR_LINKS.associate { it.key to accountPhoto(it, uploaded[it.key]) }
+
     web?.let { SocialWebDialog(it.name, it.url) { web = null } }
     selected?.let { link ->
-        PlatformSheet(link, { selected = null }) {
+        PlatformSheet(link, photos[link.key], { selected = null }) {
             if (!link.external) SheetAction(Icons.Default.Smartphone, "فتح داخل التطبيق") { selected = null; open(link) }
             SheetAction(Icons.Default.OpenInNew, if (link.external) "فتح في ${link.name}" else "فتح خارج التطبيق") {
                 selected = null; external(link)
@@ -139,10 +152,11 @@ fun AuthorLinks() {
             SheetAction(Icons.Default.Share, "مشاركة الحساب") { selected = null; share("${link.name}: ${link.url}") }
         }
     }
-    if (showAll) AllAccountsSheet({ showAll = false }) { showAll = false; selected = it }
+    if (showAll) AllAccountsSheet(photos, { showAll = false }) { showAll = false; selected = it }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AuthorHeader(
+            photos,
             AUTHOR_LINKS.count { it.url in visited },
             onMenu = { showAll = true },
             onPick = { selected = it },
@@ -150,7 +164,7 @@ fun AuthorLinks() {
         )
         AUTHOR_LINKS.forEach { link ->
             PlatformBanner(
-                link, link.url in visited,
+                link, photos[link.key], link.url in visited,
                 onMenu = { selected = link },
                 onOpen = { open(link) },
                 onCopy = { copy("رابط ${link.name}", link.url) },
@@ -161,7 +175,7 @@ fun AuthorLinks() {
 
 /** بانر المؤلف: شعار العمل وشرائط مائلة بألوانه. */
 @Composable
-private fun AuthorHeader(opened: Int, onMenu: () -> Unit, onPick: (AuthorLink) -> Unit, onShare: () -> Unit) {
+private fun AuthorHeader(photos: Map<String, ImageBitmap?>, opened: Int, onMenu: () -> Unit, onPick: (AuthorLink) -> Unit, onShare: () -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape)
@@ -193,25 +207,34 @@ private fun AuthorHeader(opened: Int, onMenu: () -> Unit, onPick: (AuthorLink) -
             IconButton(onClick = onShare) { Icon(Icons.Default.Share, "مشاركة الحسابات", tint = K7.Gold) }
         }
         Spacer(Modifier.height(12.dp))
-        // أيقونات الحسابات: ضغطة تفتح قائمة الحساب
+        // صور الحسابات: ضغطة تفتح قائمة الحساب
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             AUTHOR_LINKS.forEach { link ->
-                Box(
-                    Modifier.size(52.dp).clip(CircleShape).background(Brush.linearGradient(link.colors))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                Column(
+                    Modifier.clip(RoundedCornerShape(16.dp))
                         .clickable(onClickLabel = "خيارات ${link.name}") { onPick(link) }
-                        .semantics { contentDescription = link.name },
-                    contentAlignment = Alignment.Center,
-                ) { PlatformMark(link, 24, Color.White) }
+                        .padding(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AccountAvatar(link, photos[link.key], 62.dp)
+                    Text(link.name, style = MaterialTheme.typography.labelSmall, color = K7.Muted)
+                }
             }
         }
+        // الخطة المجانية للخدمة تشترط ذكر المصدر
+        val uri = LocalUriHandler.current
+        Text(
+            "بعض صور الحسابات عبر unavatar.io",
+            Modifier.align(Alignment.End).clickable { runCatching { uri.openUri("https://unavatar.io") } },
+            style = MaterialTheme.typography.labelSmall, color = K7.Muted,
+        )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PlatformBanner(
-    link: AuthorLink, visited: Boolean,
+    link: AuthorLink, photo: ImageBitmap?, visited: Boolean,
     onMenu: () -> Unit, onOpen: () -> Unit, onCopy: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -245,10 +268,11 @@ private fun PlatformBanner(
         }
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).clickable(onClick = onMenu),
-                    contentAlignment = Alignment.Center,
-                ) { PlatformMark(link, 28, link.accent) }
+                AccountAvatar(
+                    link, photo, 62.dp,
+                    Modifier.clip(CircleShape).clickable(onClickLabel = "خيارات ${link.name}", onClick = onMenu),
+                    ring = listOf(Color.White, Color.White),
+                )
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(link.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
                     // المعرّف لاتيني: نثبّت اتجاهه حتى لا تنتقل @ إلى آخره
@@ -278,7 +302,7 @@ private fun PlatformBanner(
 /** القائمة المنبثقة: بانر المنصة ثم خياراتها. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlatformSheet(link: AuthorLink, onClose: () -> Unit, actions: @Composable ColumnScope.() -> Unit) {
+private fun PlatformSheet(link: AuthorLink, photo: ImageBitmap?, onClose: () -> Unit, actions: @Composable ColumnScope.() -> Unit) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     ModalBottomSheet(onDismissRequest = onClose, containerColor = K7.Panel) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
@@ -289,9 +313,7 @@ private fun PlatformSheet(link: AuthorLink, onClose: () -> Unit, actions: @Compo
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.size(76.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-                    PlatformMark(link, 40, link.accent)
-                }
+                AccountAvatar(link, photo, 104.dp, ring = listOf(Color.White, Color.White))
                 Spacer(Modifier.height(10.dp))
                 Text(link.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
                 Text("\u2066${link.handle}\u2069", color = Color.White)
@@ -307,7 +329,7 @@ private fun PlatformSheet(link: AuthorLink, onClose: () -> Unit, actions: @Compo
 /** تُفتح من شعار رأس القسم: كل الحسابات في مكان واحد. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AllAccountsSheet(onClose: () -> Unit, onPick: (AuthorLink) -> Unit) {
+private fun AllAccountsSheet(photos: Map<String, ImageBitmap?>, onClose: () -> Unit, onPick: (AuthorLink) -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose, containerColor = K7.Panel) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
             Text("حسابات المؤلف", style = MaterialTheme.typography.titleLarge, color = K7.Gold)
@@ -317,10 +339,7 @@ private fun AllAccountsSheet(onClose: () -> Unit, onPick: (AuthorLink) -> Unit) 
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onPick(link) }.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(link.colors)),
-                        contentAlignment = Alignment.Center,
-                    ) { PlatformMark(link, 22, Color.White) }
+                    AccountAvatar(link, photos[link.key], 52.dp)
                     Column(Modifier.padding(horizontal = 12.dp)) {
                         Text(link.name, fontWeight = FontWeight.Bold)
                         Text("\u2066${link.handle}\u2069", style = MaterialTheme.typography.bodySmall, color = K7.Muted)
@@ -343,10 +362,53 @@ private fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
+/** صورة الحساب من رابطه. صورة مرفوعة يدوياً من الإدارة (إن وُجدت) تحل محلها. */
+@Composable
+private fun accountPhoto(link: AuthorLink, uploaded: ByteArray?): ImageBitmap? {
+    val fromLink = rememberLinkPhoto(link.url)
+    val bytes = uploaded ?: fromLink ?: return null
+    return rememberThumb("avatar-${link.key}-${bytes.contentHashCode()}", bytes)
+}
+
+/** دائرة الحساب: الصورة بإطار وشارة صغيرة للمنصة، أو أيقونة المنصة إن لم توجد صورة. */
+@Composable
+private fun AccountAvatar(
+    link: AuthorLink, photo: ImageBitmap?, size: Dp,
+    modifier: Modifier = Modifier, ring: List<Color> = link.ring,
+) {
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        if (photo == null) {
+            Box(
+                Modifier.fillMaxSize().clip(CircleShape).background(Brush.linearGradient(link.colors))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.5f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { PlatformMark(link, (size.value * 0.46f).toInt(), Color.White) }
+        } else {
+            Image(
+                photo, null,
+                Modifier.fillMaxSize().border(2.5.dp, Brush.linearGradient(ring), CircleShape)
+                    .padding(4.dp).clip(CircleShape),
+                contentScale = ContentScale.Crop,
+            )
+            // الشارة: حلقة بيضاء تفصلها عن الصورة
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(size * 0.38f)
+                    .clip(CircleShape).background(Color.White).padding(1.5.dp)
+                    .clip(CircleShape).background(Brush.linearGradient(link.colors)),
+                contentAlignment = Alignment.Center,
+            ) { PlatformMark(link, (size.value * 0.21f).toInt(), Color.White) }
+        }
+    }
+}
+
 @Composable
 private fun PlatformMark(link: AuthorLink, sizeDp: Int, tint: Color) {
     if (link.icon != null) Icon(link.icon, null, Modifier.size(sizeDp.dp), tint = tint)
-    else Text("𝕏", fontSize = sizeDp.sp, lineHeight = sizeDp.sp, fontWeight = FontWeight.Bold, color = tint)
+    else {
+        // بحجم ثابت بالـ dp حتى لا يخرج الحرف من الشارة عند تكبير خط الجهاز
+        val text = with(LocalDensity.current) { sizeDp.dp.toSp() }
+        Text("𝕏", fontSize = text, lineHeight = text, fontWeight = FontWeight.Bold, color = tint)
+    }
 }
 
 private fun DrawScope.drawPattern(pattern: Pattern, rtl: Boolean) {
