@@ -101,7 +101,7 @@ fun ContentTab() {
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text("الفصل ${c.number}: ${c.title}", maxLines = 2)
                         Text(
-                            "${c.pageCount} صفحة · " + (if (c.published) "منشور" else "مسودة") + " · اضغط الغلاف للمعاينة",
+                            "المجلد ${c.volume} · ${c.pageCount} صفحة · " + (if (c.published) "منشور" else "مسودة") + " · اضغط الغلاف للمعاينة",
                             style = MaterialTheme.typography.labelSmall, color = K7.Muted
                         )
                         val cast = characters.list.count { c.number in it.chapters }
@@ -157,6 +157,13 @@ private fun Stat(label: String, value: Int, modifier: Modifier) {
 
 @Composable
 private fun EditDialog(c: Chapter, all: List<Chapter>, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var volume by remember { mutableStateOf(c.volume.toString()) }
+    var wingTitle by remember { mutableStateOf(c.wingTitle) }
+    var wingPick by remember { mutableStateOf<List<android.net.Uri>>(emptyList()) }
+    val wingPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()
+    ) { wingPick = it.take(com.knight7.core.WING_PAGES) }
     var number by remember { mutableStateOf(c.number.toString()) }
     var title by remember { mutableStateOf(c.title) }
     var summary by remember { mutableStateOf(c.summary) }
@@ -173,15 +180,35 @@ private fun EditDialog(c: Chapter, all: List<Chapter>, onClose: () -> Unit) {
                     isError = duplicate, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
+                OutlinedTextField(
+                    volume, { volume = it.filter { ch -> ch.isDigit() }.take(3) }, label = { Text("المجلد (الجزء)") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
                 OutlinedTextField(title, { title = it }, label = { Text("العنوان") }, singleLine = true)
                 OutlinedTextField(summary, { summary = it }, label = { Text("اللمحة") }, minLines = 2)
                 OutlinedTextField(note, { note = it }, label = { Text("ملاحظة المؤلف") }, minLines = 3, maxLines = 6)
+                Text(
+                    "الجناح: " + if (c.wingCount > 0) "مرفوع (${c.wingCount} صفحات)" else "لا يوجد",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                OutlinedTextField(wingTitle, { wingTitle = it }, label = { Text("عنوان الجناح (اختياري)") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { wingPicker.launch("image/*") }) {
+                        Text(if (wingPick.isEmpty()) "اختيار 3 صور" else "المختار: ${wingPick.size} من 3")
+                    }
+                    if (wingPick.size == com.knight7.core.WING_PAGES) {
+                        TextButton(onClick = { AdminRepo.uploadWing(ctx, c, wingPick, wingTitle.trim()); onClose() }) { Text("رفع الجناح") }
+                    }
+                    if (c.wingCount > 0) {
+                        TextButton(onClick = { AdminRepo.removeWing(c); onClose() }) { Text("حذف الجناح") }
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(
                 enabled = value != null && !duplicate && title.isNotBlank(),
-                onClick = { AdminRepo.editChapter(c, value!!, title.trim(), summary.trim(), note.trim()); onClose() }
+                onClick = { AdminRepo.editChapter(c, value!!, title.trim(), summary.trim(), note.trim(), volume.toIntOrNull()?.coerceAtLeast(1) ?: 1); onClose() }
             ) { Text("حفظ") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("إلغاء") } }
