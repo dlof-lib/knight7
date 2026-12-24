@@ -19,6 +19,12 @@ import java.io.File
 fun pagePath(chapterId: String, index: Int) =
     "chapters/$chapterId/pages/" + index.toString().padStart(4, '0')
 
+/** صفحات «الجناح»: مجلد إضافي من 3 صفحات يتبع الفصل. */
+const val WING_PAGES = 3
+
+fun wingPath(chapterId: String, index: Int) =
+    "chapters/$chapterId/wing/" + index.toString().padStart(4, '0')
+
 fun workPath(workId: String) = "works/$workId/files/main"
 
 fun characterPath(characterId: String) = "characters/$characterId/files/main"
@@ -44,6 +50,9 @@ object Repo {
         pageCount = (getLong("pageCount") ?: 0L).toInt(),
         cover = getBlob("cover")?.toBytes(),
         published = getBoolean("published") ?: false,
+        wingCount = (getLong("wingCount") ?: 0L).toInt(),
+        wingTitle = getString("wingTitle") ?: "",
+        volume = (getLong("volume") ?: 1L).toInt().coerceAtLeast(1),
     )
 
     private fun DocumentSnapshot.toWork() = Work(
